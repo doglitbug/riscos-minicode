@@ -6,7 +6,9 @@ ELF      = mini_elf
 CXXFLAGS = -O2 -Wall -Wextra -std=c++03 -mthrowback -IOSLib: -Isrc/h
 LDFLAGS  = -static -LOSLib: -lOSLib32
 
-OBJS     = src.o.main src.o.Workspace src.o.FileTree
+OBJS     = src.o.main \
+	src.o.Workspace \
+	src.o.FileTree
 
 all: $(TARGET)
 
@@ -20,7 +22,9 @@ $(ELF): $(OBJS)
 $(OBJS): src.o.%: src.cpp.%
 	$(CXX) $(CXXFLAGS) -x c++ -MMD -MF src/d/$* -c $< -o $@
 
--include src.d.main src.d.Workspace src.d.FileTree
+-include src.d.main \
+	src.d.Workspace \
+	src.d.FileTree
 
 clean:
 	remove $(ELF)

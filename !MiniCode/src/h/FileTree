@@ -1,21 +1,21 @@
-#ifndef MINICODE_FILE_TREE_H
-#define MINICODE_FILE_TREE_H
+#pragma once
 
 #include <string>
+#include <deque>
 #include <vector>
 #include "oslib/wimp.h"
 
 struct TreeNode {
     std::string name;
     std::string full_path;
-    bool is_dir;
-    bool expanded;
-    bool children_loaded;
-    int depth;
-    std::vector<TreeNode> children;
+    char sprite_name[12];
+    bool is_dir; bool expanded; bool children_loaded; int depth;
+    std::deque<TreeNode> children;
 
     TreeNode()
-        : is_dir(false), expanded(false), children_loaded(false), depth(0) {}
+    : is_dir(false), expanded(false), children_loaded(false), depth(0) {
+    sprite_name[0] = '\0';
+    }
 };
 
 struct VisibleRow {
@@ -53,5 +53,3 @@ private:
     void collect_visible(TreeNode &node, bool is_last, unsigned int active_guides);
     void draw_twisty(int box_x, int box_y, bool expanded);
 };
-
-#endif // MINICODE_FILE_TREE_H

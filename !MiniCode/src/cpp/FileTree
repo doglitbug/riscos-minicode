@@ -4,6 +4,8 @@
 #include "oslib/os.h"
 #include "oslib/osgbpb.h"
 #include "oslib/osfile.h"
+#include <cstdio>
+#include "oslib/wimpspriteop.h"
 
 namespace {
     const int kTopPadding   = 12; // OS units above root row
@@ -26,6 +28,35 @@ namespace {
         }
         return path;
     }
+
+    void resolve_sprite_name(const std::string &name, int obj_type, bits load_addr, char out_sprite[12]) {
+          std::memset(out_sprite, 0, 12);
+          if (obj_type == osfile_IS_DIR) {
+              if (!name.empty() && name[0] == '!') {
+                  std::strncpy(out_sprite, "small_app", 11);
+              } else {
+                  std::strncpy(out_sprite, "small_dir", 11);
+              }
+              return;
+          }
+          // Extract 12-bit RISC OS filetype from load address (0xFFFtttdd)
+        if ((load_addr & 0xFFF00000u) == 0xFFF00000u) {
+            unsigned int filetype = (load_addr >> 8) & 0xFFFu;
+            switch (filetype) {
+                case 0xFFF: std::strncpy(out_sprite, "small_fff", 11); return; // Text
+                case 0xFEB: std::strncpy(out_sprite, "small_feb", 11); return; // Obey
+                case 0xFE6: std::strncpy(out_sprite, "small_fe6", 11); return; // UnixEx
+                case 0xFF8: std::strncpy(out_sprite, "small_ff8", 11); return; // Absolute
+                case 0xFF9: std::strncpy(out_sprite, "small_ff9", 11); return; // Sprite
+                case 0xFFA: std::strncpy(out_sprite, "small_ffa", 11); return; // Module
+                case 0xFFB: std::strncpy(out_sprite, "small_ffb", 11); return; // BASIC
+                case 0xFFD: std::strncpy(out_sprite, "small_ffd", 11); return; // Data
+                default: break;
+            }
+        }
+
+          std::strncpy(out_sprite, "small_xxx", 11);
+     }
 }
 
 FileTree::FileTree() {}
@@ -37,6 +68,7 @@ void FileTree::set_root(const std::string &dir_path) {
     root_.is_dir = true;
     root_.depth = 0;
     root_.expanded = true;
+    resolve_sprite_name(root_.name, osfile_IS_DIR, 0, root_.sprite_name);
 
     load_children(root_);
     rebuild_visible_rows();
@@ -74,6 +106,7 @@ void FileTree::load_children(TreeNode &node) {
             child.name = info->name;
             child.full_path = node.full_path + "." + child.name;
             child.is_dir = (info->obj_type == osfile_IS_DIR);
+            resolve_sprite_name(child.name, info->obj_type, info->load_addr, child.sprite_name);
             child.depth = node.depth + 1;
             child.expanded = false;
             child.children_loaded = false;
@@ -122,7 +155,7 @@ int FileTree::content_width() const {
     int max_w = 320;
     for (std::size_t i = 0; i < visible_rows_.size(); ++i) {
         const TreeNode *n = visible_rows_[i].node;
-        int w = kLeftPadding + (n->depth * kIndentStep) + 32 + static_cast<int>(n->name.size()) * 16 + 32;
+        int w = kLeftPadding + (n->depth * kIndentStep) + 32 + 40 + static_cast<int>(n->name.size()) * 16 + 32;
         if (w > max_w) max_w = w;
     }
     return max_w;
@@ -188,26 +221,49 @@ void FileTree::redraw(const wimp_draw &redraw) {
         }
    }
 
-// 3. Draw branch connector ('|-' or 'L-') for non-root items
-int node_x = origin_x + kLeftPadding + (node->depth * kIndentStep);
-if (node->depth > 0) {
-    int parent_gx = origin_x + kLeftPadding + (node->depth - 1) * kIndentStep + kBoxHalfSize;
-    int branch_end_x = node->is_dir ? (node_x) : (node_x + 12);
+        // 3. Draw branch connector ('|-' or 'L-') for non-root items
+        int node_x = origin_x + kLeftPadding + (node->depth * kIndentStep);
+        if (node->depth > 0) {
+            int parent_gx = origin_x + kLeftPadding + (node->depth - 1) * kIndentStep + kBoxHalfSize;
+            int branch_end_x = node->is_dir ? (node_x) : (node_x + 12);
 
-    os_plot(os_MOVE_TO, parent_gx, row_top);
-    os_plot(os_PLOT_TO, parent_gx, row.is_last_sibling ? row_mid_y : row_bottom);
+            os_plot(os_MOVE_TO, parent_gx, row_top);
+            os_plot(os_PLOT_TO, parent_gx, row.is_last_sibling ? row_mid_y : row_bottom);
 
-    os_plot(os_MOVE_TO, parent_gx, row_mid_y);
-    os_plot(os_PLOT_TO, branch_end_x, row_mid_y);
-}
+            os_plot(os_MOVE_TO, parent_gx, row_mid_y);
+            os_plot(os_PLOT_TO, branch_end_x, row_mid_y);
+        }
 
-
-        // 4. Draw [+]/[-] twisty for directories, then label text
-        int label_x = node_x + 16;
+        // 4. Draw [+]/[-] twisty for directories, filetype sprite, then label text
+        int icon_x = node_x + 8;
         if (node->is_dir) {
             draw_twisty(node_x + kBoxHalfSize, row_mid_y, node->expanded);
-            label_x = node_x + 26;
+            icon_x = node_x + 22;
         }
+
+        // Plot 34x34 OS-unit small filetype icon from the Wimp sprite pool
+        // Note: xwimpspriteop_plot_sprite_scaled takes SCREEN coordinates (same as os_plot)
+        os_factors factors;
+        char palette[256];
+        char sprite_buf[12];
+        std::memset(sprite_buf, 0, sizeof(sprite_buf));
+        std::strncpy(sprite_buf, node->sprite_name, 11);
+
+        wimp_read_pix_trans(osspriteop_NAME, wimpspriteop_AREA,
+                            reinterpret_cast<osspriteop_id>(sprite_buf),
+                            &factors, reinterpret_cast<osspriteop_trans_tab*>(palette));
+
+xwimpspriteop_put_sprite_scaled(
+            sprite_buf,
+            icon_x,
+            row_mid_y - 17,
+            os_ACTION_OVERWRITE | osspriteop_USE_PALETTE | osspriteop_USE_MASK,
+            &factors,
+            reinterpret_cast<osspriteop_trans_tab*>(palette)
+        );
+
+
+        int label_x = icon_x + 40;
 
         wimp_set_colour(is_selected ? wimp_COLOUR_WHITE : wimp_COLOUR_BLACK);
         os_plot(os_MOVE_TO, label_x, text_y);
