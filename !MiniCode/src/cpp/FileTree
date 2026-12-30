@@ -245,15 +245,21 @@ void FileTree::redraw(const wimp_draw &redraw) {
         // Note: xwimpspriteop_plot_sprite_scaled takes SCREEN coordinates (same as os_plot)
         os_factors factors;
         char palette[256];
+
+        // Choose open-folder sprite when a normal directory is expanded
         char sprite_buf[12];
         std::memset(sprite_buf, 0, sizeof(sprite_buf));
-        std::strncpy(sprite_buf, node->sprite_name, 11);
+        if (node->is_dir && node->expanded && std::strcmp(node->sprite_name, "small_dir") == 0) {
+            std::strncpy(sprite_buf, "small_diro", 11);
+        } else {
+            std::strncpy(sprite_buf, node->sprite_name, 11);
+        }
 
         wimp_read_pix_trans(osspriteop_NAME, wimpspriteop_AREA,
                             reinterpret_cast<osspriteop_id>(sprite_buf),
                             &factors, reinterpret_cast<osspriteop_trans_tab*>(palette));
 
-xwimpspriteop_put_sprite_scaled(
+            xwimpspriteop_put_sprite_scaled(
             sprite_buf,
             icon_x,
             row_mid_y - 17,

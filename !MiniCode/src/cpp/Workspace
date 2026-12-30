@@ -9,15 +9,24 @@
 #include "oslib/wimpreadsysinfo.h"
 #include "oslib/osspriteop.h"
 #include <swis.h>
+#include <stdio.h>
 
 namespace {
-    const int kDefaultWidth  = 1400; // OS units (700 px in standard 2-OS-unit/px mode)
-    const int kDefaultHeight = 900;  // OS units (450 px)
-    const int kSidebarWidth  = 360;  // OS units (180 px)
-    const int kScrollbarSize = 40;   // Standard Wimp scrollbar thickness in OS units
-    const int kDividerGap    = 4;    // 2 px divider between sidebar and editor
-    const int kStatusHeight = 40;    // OS Units (20px)
+    const int kDefaultWidth    = 1400;
+    const int kDefaultHeight   = 900;
+    const int kSidebarWidth    = 360;
+    const int kScrollbarSize   = 40;
+    const int kDividerGap      = 4;
+    const int kStatusHeight    = 40;
+    const int kTitleBarHeight  = 44;
+
+    // Editor VDU text metrics (in OS units)
+    const int kEditorLineHeight  = 36;
+    const int kEditorGutterWidth = 96;
+    const int kEditorLeftPad     = 16;
+    const int kEditorCharWidth   = 16;
 }
+
 
 Workspace::Workspace()
     : main_w_(0),
@@ -84,7 +93,10 @@ void Workspace::create() {
     win.visible.x1 = 200 + sidebar_width_;
     win.visible.y1 = 200 + kDefaultHeight;
     win.next = wimp_TOP;
-    win.flags = wimp_WINDOW_HSCROLL | wimp_WINDOW_VSCROLL | wimp_WINDOW_NEW_FORMAT;
+    win.flags = wimp_WINDOW_TITLE_ICON |
+                wimp_WINDOW_HSCROLL |
+                wimp_WINDOW_VSCROLL |
+                wimp_WINDOW_NEW_FORMAT;
     win.work_fg  = wimp_COLOUR_BLACK;
     win.work_bg  = wimp_COLOUR_VERY_LIGHT_GREY;
     win.scroll_outer = wimp_COLOUR_MID_DARK_GREY;
@@ -95,6 +107,15 @@ void Workspace::create() {
     win.extent.y1 = 0;
     win.work_flags = (wimp_BUTTON_CLICK << wimp_ICON_BUTTON_TYPE_SHIFT);
     win.sprite_area = wimpspriteop_AREA;
+    win.title_fg = wimp_COLOUR_BLACK;
+    win.title_bg = wimp_COLOUR_LIGHT_GREY;
+    win.highlight_bg = wimp_COLOUR_CREAM;
+    win.title_flags = wimp_ICON_TEXT |
+                      wimp_ICON_HCENTRED |
+                      wimp_ICON_VCENTRED |
+                      (wimp_COLOUR_BLACK << wimp_ICON_FG_COLOUR_SHIFT) |
+                      (wimp_COLOUR_LIGHT_GREY << wimp_ICON_BG_COLOUR_SHIFT);
+    std::strncpy(win.title_data.text, "Explorer", 12);
     win.icon_count = 0;
 
     sidebar_w_ = wimp_create_window(&win);
@@ -183,14 +204,6 @@ void Workspace::layout_children(const os_box &parent_visible) {
     int total_w = parent_visible.x1 - parent_visible.x0;
     int total_h = parent_visible.y1 - parent_visible.y0;
 
-    // Keep main_w_'s extent matched to its visible size so its bottom scrollbar
-    // has no scroll arrows/thumb and blends seamlessly into the status bar
-    os_box main_extent;
-    main_extent.x0 = 0;
-    main_extent.y0 = -total_h;
-    main_extent.x1 = total_w;
-    main_extent.y1 = 0;
-
     int clamped_sidebar = sidebar_width_;
     if (clamped_sidebar > total_w - 200) {
         clamped_sidebar = (total_w > 240) ? (total_w / 3) : 100;
@@ -202,6 +215,7 @@ void Workspace::layout_children(const os_box &parent_visible) {
     update_sidebar_extent();
 
     // 1. Dock Sidebar Pane on the left (above status bar)
+    const int kTitleBarHeight = 44; // Standard Wimp titlebar height in OS units
     wimp_window_state s_state;
     s_state.w = sidebar_w_;
     wimp_get_window_state(&s_state);
@@ -211,7 +225,7 @@ void Workspace::layout_children(const os_box &parent_visible) {
     s_open.visible.x0 = parent_visible.x0;
     s_open.visible.y0 = content_y0 + kScrollbarSize;
     s_open.visible.x1 = parent_visible.x0 + clamped_sidebar - kScrollbarSize;
-    s_open.visible.y1 = parent_visible.y1;
+    s_open.visible.y1 = parent_visible.y1 - kTitleBarHeight;
     s_open.xscroll = s_state.xscroll;
     s_open.yscroll = s_state.yscroll;
     s_open.next = wimp_TOP;
@@ -285,24 +299,83 @@ void Workspace::redraw_sidebar(const wimp_draw &redraw) {
 }
 
 void Workspace::redraw_editor(const wimp_draw &redraw) {
+    const int kLineHeight  = 36;
+    const int kGutterWidth = 96;
+    const int kCharWidth   = 16; // VDU system font width in OS units
+
     int origin_x = redraw.box.x0 - redraw.xscroll;
     int origin_y = redraw.box.y1 - redraw.yscroll;
 
-    // Draw subtle line-number gutter background on the left
+    // Gutter background
     wimp_set_colour(wimp_COLOUR_VERY_LIGHT_GREY);
-    os_plot(os_MOVE_TO, origin_x, origin_y);
-    os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 88, -16384);
+    os_plot(os_MOVE_TO, origin_x, redraw.clip.y1);
+    os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, kGutterWidth, redraw.clip.y0 - redraw.clip.y1);
 
-    wimp_set_colour(wimp_COLOUR_MID_DARK_GREY);
-    os_plot(os_MOVE_TO, origin_x + 24, origin_y - 44);
-    os_write0("1");
+    // Vertical gutter divider
+    wimp_set_colour(wimp_COLOUR_MID_LIGHT_GREY);
+    os_plot(os_MOVE_TO, origin_x + kGutterWidth, redraw.clip.y1);
+    os_plot(os_PLOT_TO, origin_x + kGutterWidth, redraw.clip.y0);
 
-    wimp_set_colour(wimp_COLOUR_BLACK);
-    os_plot(os_MOVE_TO, origin_x + 112, origin_y - 44);
-    if (active_file_path_.empty()) {
-        os_write0("// Click a file in EXPLORER or drop a file/folder from Filer");
-    } else {
-        os_write0(active_file_path_.c_str());
+    std::size_t total_lines = buffer_.line_count();
+    std::size_t cur_line = buffer_.cursor_line();
+    std::size_t cur_col  = buffer_.cursor_column();
+
+    std::string line_text;
+    char num_buf[16];
+
+    for (std::size_t i = 0; i < total_lines; ++i) {
+        int row_top    = origin_y - static_cast<int>(i) * kLineHeight;
+        int row_bottom = row_top - kLineHeight;
+        if (row_bottom > redraw.clip.y1) continue;
+        if (row_top < redraw.clip.y0) break;
+
+        // Subtle highlight on current line
+        if (i == cur_line && !active_file_path_.empty()) {
+            wimp_set_colour(wimp_COLOUR_CREAM);
+            os_plot(os_MOVE_TO, origin_x + kGutterWidth + 2, row_top);
+            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 32768, -kLineHeight);
+        }
+
+        // Line number
+        snprintf(num_buf, sizeof(num_buf), "%4u", static_cast<unsigned int>(i + 1));
+        wimp_set_colour(i == cur_line ? wimp_COLOUR_BLACK : wimp_COLOUR_MID_DARK_GREY);
+        os_plot(os_MOVE_TO, origin_x + 12, row_top - 4);
+        os_write0(num_buf);
+
+         // Expand tabs to 4 spaces and replace non-printable VDU control bytes with '.'
+        buffer_.get_line(i, line_text);
+        std::string expanded;
+        std::size_t max_chars = line_text.size() < 1024 ? line_text.size() : 1024;
+        expanded.reserve(max_chars);
+        for (std::size_t c = 0; c < max_chars; ++c) {
+            unsigned char ch = static_cast<unsigned char>(line_text[c]);
+            if (ch == '\t') {
+            //TODO Set tab size as adjustable?
+                expanded.append(4 - (expanded.size() % 4), ' ');
+            } else if (ch < 32 || ch >= 127) {
+                expanded.push_back('.');
+            } else {
+                expanded.push_back(static_cast<char>(ch));
+            }
+        }
+
+        wimp_set_colour(wimp_COLOUR_BLACK);
+        os_plot(os_MOVE_TO, origin_x + kGutterWidth + 16, row_top - 4);
+        os_write0(expanded.c_str());
+
+        // Draw caret bar on active line
+        if (i == cur_line && !active_file_path_.empty()) {
+            // Compute visual column accounting for tabs
+            std::size_t vis_col = 0;
+            for (std::size_t c = 0; c < cur_col && c < line_text.size(); ++c) {
+                if (line_text[c] == '\t') vis_col += 4 - (vis_col % 4);
+                else ++vis_col;
+            }
+            int caret_x = origin_x + kGutterWidth + 16 + static_cast<int>(vis_col) * kCharWidth;
+            wimp_set_colour(wimp_COLOUR_DARK_BLUE);
+            os_plot(os_MOVE_TO, caret_x, row_top - 2);
+            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 4, -(kLineHeight - 4));
+        }
     }
 }
 
@@ -318,18 +391,58 @@ void Workspace::redraw_status(const wimp_draw &redraw) {
     // Status text on the left
     wimp_set_colour(wimp_COLOUR_DARK_GREY);
     os_plot(os_MOVE_TO, origin_x + 16, origin_y - 6);
-    if (active_file_path_.empty()) {
+       if (active_file_path_.empty()) {
         os_write0("Ready");
     } else {
-        os_write0(active_file_path_.c_str());
+        std::string status = active_file_path_;
+        if (buffer_.is_modified()) {
+            status += " *";
+        }
+        os_write0(status.c_str());
+
+        // Show Ln / Col on the right side of the status bar
+        wimp_window_state st_state;
+        st_state.w = status_w_;
+        wimp_get_window_state(&st_state);
+        int bar_width = st_state.visible.x1 - st_state.visible.x0;
+
+        char pos_buf[48];
+        snprintf(pos_buf, sizeof(pos_buf), "Ln %u, Col %u",
+                 static_cast<unsigned int>(buffer_.cursor_line() + 1),
+                 static_cast<unsigned int>(buffer_.cursor_column() + 1));
+        os_plot(os_MOVE_TO, origin_x + bar_width - 240, origin_y - 6);
+        os_write0(pos_buf);
     }
 }
-
 
 void Workspace::open_directory(const std::string &dir_path) {
     file_tree_.set_root(dir_path);
     update_sidebar_extent();
     wimp_force_redraw(sidebar_w_, 0, -16384, 2048, 0);
+}
+
+void Workspace::open_file(const std::string &file_path) {
+    active_file_path_ = file_path;
+    buffer_.load_from_file(file_path);
+
+    // Reset editor scroll to top-left and update scrollable extent
+    wimp_window_state e_state;
+    e_state.w = editor_w_;
+    wimp_get_window_state(&e_state);
+
+    wimp_open e_open;
+    e_open.w = editor_w_;
+    e_open.visible = e_state.visible;
+    e_open.xscroll = 0;
+    e_open.yscroll = 0;
+    e_open.next = wimp_TOP;
+    wimp_open_window(&e_open);
+
+    update_editor_extent();
+    wimp_force_redraw(editor_w_, 0, -65536, 32768, 0);
+    wimp_force_redraw(status_w_, 0, -kStatusHeight, 4096, 0);
+
+    wimp_set_caret_position(editor_w_, static_cast<wimp_i>(-1), 0, 0, -1, 0);
 }
 
 void Workspace::update_sidebar_extent() {
@@ -353,6 +466,20 @@ void Workspace::update_sidebar_extent() {
     wimp_set_extent(sidebar_w_, &extent);
 }
 
+void Workspace::update_editor_extent() {
+    const int kLineHeight = 36;
+    int content_h = static_cast<int>(buffer_.line_count()) * kLineHeight + 120;
+    if (content_h < 2048) content_h = 2048;
+
+    os_box extent;
+    extent.x0 = 0;
+    extent.y0 = -content_h;
+    extent.x1 = 16384;
+    extent.y1 = 0;
+    wimp_set_extent(editor_w_, &extent);
+}
+
+
 void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
     if (pointer.w == sidebar_w_ && (pointer.buttons & wimp_CLICK_SELECT)) {
         wimp_window_state state;
@@ -365,8 +492,9 @@ void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
 
         std::string clicked_file = file_tree_.handle_click(work_x, work_y);
         if (!clicked_file.empty()) {
-            active_file_path_ = clicked_file;
-            wimp_force_redraw(editor_w_, 0, -16384, 16384, 0);
+          active_file_path_ = clicked_file;
+          open_file(clicked_file);
+          wimp_force_redraw(editor_w_, 0, -16384, 16384, 0);
         }
 
         update_sidebar_extent();
@@ -393,6 +521,50 @@ void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
            wimp_drag_box(&drag);
            return;
        }
+     }
+
+        if (pointer.w == editor_w_ && (pointer.buttons & (wimp_CLICK_SELECT | wimp_CLICK_ADJUST))) {
+        // Claim Wimp keyboard focus for editor_w_ (height = -1 hides duplicate Wimp caret)
+        wimp_set_caret_position(editor_w_, static_cast<wimp_i>(-1), 0, 0, -1, 0);
+
+        if (active_file_path_.empty()) {
+            return;
+        }
+
+        wimp_window_state e_state;
+        e_state.w = editor_w_;
+        wimp_get_window_state(&e_state);
+
+        int work_x = pointer.pos.x - (e_state.visible.x0 - e_state.xscroll);
+        int work_y = pointer.pos.y - (e_state.visible.y1 - e_state.yscroll);
+
+        // Determine clicked line
+        int line_idx = (-work_y) / kEditorLineHeight;
+        if (line_idx < 0) line_idx = 0;
+        std::size_t target_line = static_cast<std::size_t>(line_idx);
+        if (target_line >= buffer_.line_count()) {
+            target_line = buffer_.line_count() - 1;
+        }
+
+        // Determine target visual column from X coordinate
+        int text_x = work_x - (kEditorGutterWidth + kEditorLeftPad);
+        int target_vis_col = (text_x > 0) ? ((text_x + (kEditorCharWidth / 2)) / kEditorCharWidth) : 0;
+
+        // Map visual column back to logical character index (accounting for tabs)
+        std::string line_text;
+        buffer_.get_line(target_line, line_text);
+        std::size_t logical_col = 0;
+        int vis_col = 0;
+        while (logical_col < line_text.size() && vis_col < target_vis_col) {
+            int step = (line_text[logical_col] == '\t') ? (4 - (vis_col % 4)) : 1;
+            if (vis_col + step > target_vis_col) break;
+            vis_col += step;
+            ++logical_col;
+        }
+
+        buffer_.move_cursor_to(buffer_.line_col_to_index(target_line, logical_col));
+        refresh_editor();
+        return;
     }
 }
 
@@ -409,7 +581,8 @@ void Workspace::handle_data_load(wimp_message &message) {
     if (file_type == osfile_TYPE_DIR || file_type == osfile_TYPE_APPLICATION) {
         open_directory(dropped_path);
     } else {
-        active_file_path_ = dropped_path;
+      active_file_path_ = dropped_path;
+      open_file(dropped_path);
         // Also scan parent directory into sidebar
         std::size_t last_dot = dropped_path.find_last_of('.');
         if (last_dot != std::string::npos) {
@@ -456,3 +629,159 @@ void Workspace::handle_status_resize(const wimp_open &status_open) {
     // Re-open main_w_ and automatically re-dock sidebar, editor, and status bar
     handle_open_request(main_open);
 }
+
+void Workspace::refresh_editor() {
+    update_editor_extent();
+    ensure_caret_visible();
+    wimp_force_redraw(editor_w_, 0, -65536, 32768, 0);
+    wimp_force_redraw(status_w_, 0, -kStatusHeight, 4096, 0);
+}
+
+void Workspace::ensure_caret_visible() {
+    if (active_file_path_.empty()) return;
+
+    wimp_window_state state;
+    state.w = editor_w_;
+    wimp_get_window_state(&state);
+
+    int vis_w = state.visible.x1 - state.visible.x0;
+    int vis_h = state.visible.y1 - state.visible.y0;
+
+    std::size_t cur_line = buffer_.cursor_line();
+    std::size_t cur_col  = buffer_.cursor_column();
+
+    // Calculate visual column accounting for 4-space tab stops
+    std::string line_text;
+    buffer_.get_line(cur_line, line_text);
+    std::size_t vis_col = 0;
+    for (std::size_t c = 0; c < cur_col && c < line_text.size(); ++c) {
+        if (line_text[c] == '\t') {
+            vis_col += 4 - (vis_col % 4);
+        } else {
+            ++vis_col;
+        }
+    }
+
+    int caret_x = kEditorGutterWidth + kEditorLeftPad + static_cast<int>(vis_col) * kEditorCharWidth;
+    int caret_top = -static_cast<int>(cur_line) * kEditorLineHeight;
+    int caret_bot = caret_top - kEditorLineHeight;
+
+    int new_xscroll = state.xscroll;
+    int new_yscroll = state.yscroll;
+
+    // Vertical auto-scroll (yscroll is <= 0 in RISC OS work-area coordinates)
+    if (caret_top > new_yscroll) {
+        new_yscroll = caret_top;
+    } else if (caret_bot < new_yscroll - vis_h) {
+        new_yscroll = caret_bot + vis_h;
+    }
+
+    // Horizontal auto-scroll
+    int text_area_left = kEditorGutterWidth + kEditorLeftPad;
+    if (caret_x - text_area_left < new_xscroll) {
+        new_xscroll = caret_x - text_area_left;
+        if (new_xscroll < 0) new_xscroll = 0;
+    } else if (caret_x + kEditorCharWidth * 2 > new_xscroll + vis_w) {
+        new_xscroll = caret_x + kEditorCharWidth * 2 - vis_w;
+    }
+
+    if (new_xscroll != state.xscroll || new_yscroll != state.yscroll) {
+        wimp_open open_block;
+        open_block.w = editor_w_;
+        open_block.visible = state.visible;
+        open_block.xscroll = new_xscroll;
+        open_block.yscroll = new_yscroll;
+        open_block.next = state.next;
+        wimp_open_window(&open_block);
+    }
+}
+
+bool Workspace::save_active_file() {
+    if (active_file_path_.empty()) {
+        return false;
+    }
+    if (buffer_.save_to_file(active_file_path_)) {
+        buffer_.set_modified(false);
+        wimp_force_redraw(status_w_, 0, -kStatusHeight, 4096, 0);
+        return true;
+    }
+    return false;
+}
+
+void Workspace::handle_key_pressed(int key_code) {
+    if (active_file_path_.empty()) {
+        wimp_process_key(key_code);
+        return;
+    }
+
+    switch (key_code) {
+        // Save shortcuts: Ctrl+S (19) or RISC OS standard F3 (wimp_KEY_F3)
+        case 19:
+        case wimp_KEY_F3:
+            save_active_file();
+            return;
+
+        // Cursor navigation
+        case wimp_KEY_LEFT:
+            buffer_.move_left();
+            refresh_editor();
+            return;
+
+        case wimp_KEY_RIGHT:
+            buffer_.move_right();
+            refresh_editor();
+            return;
+
+        case wimp_KEY_UP:
+            buffer_.move_up();
+            refresh_editor();
+            return;
+
+        case wimp_KEY_DOWN:
+            buffer_.move_down();
+            refresh_editor();
+            return;
+
+        case wimp_KEY_HOME:
+            buffer_.move_line_start();
+            refresh_editor();
+            return;
+
+        case wimp_KEY_COPY: // RISC OS 'End' key is Copy (0x8B / wimp_KEY_COPY)
+            buffer_.move_line_end();
+            refresh_editor();
+            return;
+
+        // Editing keys
+        case wimp_KEY_BACKSPACE:
+            buffer_.backspace();
+            refresh_editor();
+            return;
+
+        case wimp_KEY_DELETE:
+            buffer_.delete_forward();
+            refresh_editor();
+            return;
+
+        case 13:  // Return / Enter
+            buffer_.insert_char('\n');
+            refresh_editor();
+            return;
+
+        case 9:   // Tab
+            buffer_.insert_char('\t');
+            refresh_editor();
+            return;
+
+        default:
+            if (key_code >= 32 && key_code <= 126) {
+                buffer_.insert_char(static_cast<char>(key_code));
+                refresh_editor();
+                return;
+            }
+            // Pass unhandled shortcuts (e.g., F12 TaskWindow) back to the Wimp
+            wimp_process_key(key_code);
+            return;
+    }
+}
+

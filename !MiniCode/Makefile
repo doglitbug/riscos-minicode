@@ -3,12 +3,13 @@ ELF2AIF  = elf2aif
 TARGET   = !RunImage
 ELF      = mini_elf
 
-CXXFLAGS = -O2 -Wall -Wextra -std=c++03 -mthrowback -IOSLib: -Isrc/h
+CXXFLAGS = -O2 -Wall -Wextra -std=c++11 -mthrowback -IOSLib: -Isrc/h
 LDFLAGS  = -static -LOSLib: -lOSLib32
 
 OBJS     = src.o.main \
 	src.o.Workspace \
-	src.o.FileTree
+	src.o.FileTree \
+	src.o.GapBuffer
 
 all: $(TARGET)
 
@@ -24,7 +25,8 @@ $(OBJS): src.o.%: src.cpp.%
 
 -include src.d.main \
 	src.d.Workspace \
-	src.d.FileTree
+	src.d.FileTree \
+	src.d.GapBuffer
 
 clean:
 	remove $(ELF)

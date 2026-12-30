@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+class GapBuffer {
+public:
+    GapBuffer(std::size_t initial_capacity = 4096);
+    ~GapBuffer();
+
+    // File I/O
+    void clear();
+    bool load_from_file(const std::string &path);
+    bool save_to_file(const std::string &path) const;
+
+    // Editing operations at current cursor (gap start)
+    void insert_char(char ch);
+    void insert_text(const char *text, std::size_t len);
+    void backspace();
+    void delete_forward();
+
+    // Cursor movement
+    void move_cursor_to(std::size_t index);
+    void move_left();
+    void move_right();
+    void move_up();
+    void move_down();
+    void move_line_start();
+    void move_line_end();
+
+    // Line & character queries for rendering
+    std::size_t length() const;
+    std::size_t cursor_index() const { return gap_start_; }
+    std::size_t line_count() const { return line_starts_.size(); }
+    std::size_t cursor_line() const;
+    std::size_t cursor_column() const;
+
+    // Copies line `line_idx` (excluding trailing '\n') into `out_line`
+    void get_line(std::size_t line_idx, std::string &out_line) const;
+    std::size_t line_length(std::size_t line_idx) const;
+    std::size_t line_col_to_index(std::size_t line_idx, std::size_t col) const;
+
+    bool is_modified() const { return modified_; }
+    void set_modified(bool mod) { modified_ = mod; }
+
+private:
+    char *buffer_;
+    std::size_t capacity_;
+    std::size_t gap_start_;
+    std::size_t gap_end_;
+    bool modified_;
+
+    // Cached starting logical indices of every line (line 0 always starts at 0)
+    std::vector<std::size_t> line_starts_;
+
+    std::size_t gap_size() const { return gap_end_ - gap_start_; }
+    void ensure_gap(std::size_t required);
+    char char_at(std::size_t logical_idx) const;
+    void rebuild_line_index();
+};

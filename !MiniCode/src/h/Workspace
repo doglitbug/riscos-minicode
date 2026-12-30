@@ -3,6 +3,7 @@
 #include <string>
 #include "oslib/wimp.h"
 #include "FileTree.h"
+#include "GapBuffer.h"
 
 class Workspace {
 public:
@@ -15,10 +16,14 @@ public:
     void handle_status_resize(const wimp_open &status_open);
     void handle_close_request();
     void handle_redraw(wimp_w window_handle);
-    void handle_mouse_click(const wimp_pointer & pointer);
+    void handle_mouse_click(const wimp_pointer &pointer);
     void handle_data_load(wimp_message &message);
 
     void open_directory(const std::string &dir_path);
+    void open_file(const std::string &file_path);
+
+    void handle_key_pressed(int key_code);
+    bool save_active_file();
 
     wimp_w main_handle() const { return main_w_; }
     wimp_w sidebar_handle() const { return sidebar_w_; }
@@ -37,7 +42,13 @@ private:
 
     void layout_children(const os_box &parent_visible);
     void update_sidebar_extent();
+    void update_editor_extent();
     void redraw_sidebar(const wimp_draw &redraw);
     void redraw_editor(const wimp_draw &redraw);
     void redraw_status(const wimp_draw &redraw);
+
+    void ensure_caret_visible();
+    void refresh_editor();
+
+    GapBuffer buffer_;
 };

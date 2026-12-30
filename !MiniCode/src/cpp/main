@@ -87,6 +87,10 @@ int main() {
                 }
                 break;
 
+            case wimp_KEY_PRESSED:
+                workspace.handle_key_pressed(block.key.c);
+                break;
+
             case wimp_MOUSE_CLICK:
                 if (block.pointer.w == wimp_ICON_BAR && block.pointer.i == iconbar_icon) {
                     if (block.pointer.buttons & wimp_CLICK_SELECT) {

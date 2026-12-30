@@ -1,0 +1,1 @@
+src/GapBuffer.o: src/GapBuffer.cpp src/GapBuffer.h
