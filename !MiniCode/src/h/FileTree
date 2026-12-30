@@ -1,0 +1,57 @@
+#ifndef MINICODE_FILE_TREE_H
+#define MINICODE_FILE_TREE_H
+
+#include <string>
+#include <vector>
+#include "oslib/wimp.h"
+
+struct TreeNode {
+    std::string name;
+    std::string full_path;
+    bool is_dir;
+    bool expanded;
+    bool children_loaded;
+    int depth;
+    std::vector<TreeNode> children;
+
+    TreeNode()
+        : is_dir(false), expanded(false), children_loaded(false), depth(0) {}
+};
+
+struct VisibleRow {
+    TreeNode *node;
+    bool is_last_sibling;
+    // Bitmask of ancestor depths (1 << d) that still have siblings below (for vertical guide lines)
+    unsigned int active_guides;
+};
+
+class FileTree {
+public:
+    FileTree();
+
+    // Sets the root directory and expands its top-level contents
+    void set_root(const std::string &dir_path);
+
+    // Renders the hierarchical tree into the sidebar during a Wimp redraw loop
+    void redraw(const wimp_draw &redraw);
+
+    // Handles a Select click in sidebar work-area coordinates; returns selected file path if a file was clicked
+    std::string handle_click(int work_x, int work_y);
+
+    const std::string &root_dir() const { return root_.full_path; }
+    const std::string &selected_file() const { return selected_file_; }
+    int content_height() const;
+    int content_width() const;
+
+private:
+    TreeNode root_;
+    std::vector<VisibleRow> visible_rows_;
+    std::string selected_file_;
+
+    void load_children(TreeNode &node);
+    void rebuild_visible_rows();
+    void collect_visible(TreeNode &node, bool is_last, unsigned int active_guides);
+    void draw_twisty(int box_x, int box_y, bool expanded);
+};
+
+#endif // MINICODE_FILE_TREE_H

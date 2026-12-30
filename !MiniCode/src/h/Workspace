@@ -1,0 +1,43 @@
+#pragma once
+
+#include <string>
+#include "oslib/wimp.h"
+#include "FileTree.h"
+
+class Workspace {
+public:
+    Workspace();
+    ~Workspace();
+
+    void create();
+    void open();
+    void handle_open_request(const wimp_open &open_block);
+    void handle_status_resize(const wimp_open &status_open);
+    void handle_close_request();
+    void handle_redraw(wimp_w window_handle);
+    void handle_mouse_click(const wimp_pointer & pointer);
+    void handle_data_load(wimp_message &message);
+
+    void open_directory(const std::string &dir_path);
+
+    wimp_w main_handle() const { return main_w_; }
+    wimp_w sidebar_handle() const { return sidebar_w_; }
+    wimp_w editor_handle() const { return editor_w_; }
+    wimp_w status_handle() const { return status_w_; }
+
+private:
+    wimp_w main_w_;
+    wimp_w sidebar_w_;
+    wimp_w editor_w_;
+    wimp_w status_w_;
+    int sidebar_width_;
+    bool is_open_;
+    FileTree file_tree_;
+    std::string active_file_path_;
+
+    void layout_children(const os_box &parent_visible);
+    void update_sidebar_extent();
+    void redraw_sidebar(const wimp_draw &redraw);
+    void redraw_editor(const wimp_draw &redraw);
+    void redraw_status(const wimp_draw &redraw);
+};

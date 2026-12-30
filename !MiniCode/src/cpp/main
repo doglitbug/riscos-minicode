@@ -1,0 +1,126 @@
+#include <cstring>
+#include "oslib/wimp.h"
+#include "Workspace.h"
+
+namespace {
+    // Icon-bar menu item indices
+    enum {
+        kMenuQuit = 0
+    };
+
+    // Standard 1-entry Wimp menu struct
+    struct IconBarMenu {
+        wimp_menu_base header;
+        wimp_menu_entry entries[1];
+    };
+
+    void create_iconbar_menu(IconBarMenu &menu) {
+        std::memset(&menu, 0, sizeof(menu));
+        std::strncpy(menu.header.title_data.text, "MiniCode", 12);
+        menu.header.title_fg = wimp_COLOUR_BLACK;
+        menu.header.title_bg = wimp_COLOUR_LIGHT_GREY;
+        menu.header.work_fg  = wimp_COLOUR_BLACK;
+        menu.header.work_bg  = wimp_COLOUR_WHITE;
+        menu.header.width    = 160;
+        menu.header.height   = 44;
+        menu.header.gap      = 0;
+
+        menu.entries[kMenuQuit].menu_flags = wimp_MENU_LAST;
+        menu.entries[kMenuQuit].sub_menu   = wimp_NO_SUB_MENU;
+        menu.entries[kMenuQuit].icon_flags = wimp_ICON_TEXT | wimp_ICON_FILLED |
+                                             (wimp_COLOUR_BLACK << wimp_ICON_FG_COLOUR_SHIFT) |
+                                             (wimp_COLOUR_WHITE << wimp_ICON_BG_COLOUR_SHIFT);
+        std::strncpy(menu.entries[kMenuQuit].data.text, "Quit", 12);
+    }
+}
+
+int main() {
+    wimp_version_no actual_version;
+    // Request RISC OS 3.8+ (version 380) so wimp_open_window_nested is guaranteed
+    wimp_t task_handle = wimp_initialise(380, "MiniCode", NULL, &actual_version);
+{
+    // 1. Create icon bar sprite icon
+    wimp_icon_create icreate;
+    std::memset(&icreate, 0, sizeof(icreate));
+    icreate.w = wimp_ICON_BAR_RIGHT;
+    icreate.icon.extent.x0 = 0;
+    icreate.icon.extent.y0 = 0;
+    icreate.icon.extent.x1 = 68;
+    icreate.icon.extent.y1 = 68;
+    icreate.icon.flags = wimp_ICON_SPRITE | wimp_ICON_HCENTRED | wimp_ICON_VCENTRED |
+                         (wimp_BUTTON_CLICK << wimp_ICON_BUTTON_TYPE_SHIFT);
+    std::strncpy(icreate.icon.data.sprite, "!minicode", 12);
+
+    wimp_i iconbar_icon = wimp_create_icon(&icreate);
+
+    // 2. Build icon-bar menu and main workspace windows
+    IconBarMenu iconbar_menu;
+    create_iconbar_menu(iconbar_menu);
+
+    Workspace workspace;
+    workspace.create();
+
+    // 3. Main Wimp polling loop
+    bool running = true;
+    wimp_block block;
+    wimp_event_no event;
+
+    while (running) {
+        event = wimp_poll(wimp_MASK_NULL, &block, NULL);
+
+        switch (event) {
+            case wimp_REDRAW_WINDOW_REQUEST:
+                workspace.handle_redraw(block.redraw.w);
+                break;
+
+            case wimp_OPEN_WINDOW_REQUEST:
+              if (block.open.w == workspace.main_handle()) {
+                    workspace.handle_open_request(block.open);
+                } else {
+                    wimp_open_window(&block.open);
+                }
+                break;
+
+            case wimp_CLOSE_WINDOW_REQUEST:
+                if (block.close.w == workspace.main_handle()) {
+                    workspace.handle_close_request();
+                }
+                break;
+
+            case wimp_MOUSE_CLICK:
+                if (block.pointer.w == wimp_ICON_BAR && block.pointer.i == iconbar_icon) {
+                    if (block.pointer.buttons & wimp_CLICK_SELECT) {
+                        workspace.open();
+                    } else if (block.pointer.buttons & wimp_CLICK_MENU) {
+                        // Standard RISC OS icon-bar menu position: y = 96 + (44 * entry_count)
+                        wimp_create_menu(reinterpret_cast<wimp_menu*>(&iconbar_menu),
+                                         block.pointer.pos.x - 64, 96 + 44);
+                    }
+                } else {
+                    workspace.handle_mouse_click(block.pointer);
+                }
+                break;
+
+            case wimp_MENU_SELECTION:
+                if (block.selection.items[0] == kMenuQuit) {
+                    running = false;
+                }
+                break;
+
+            case wimp_USER_MESSAGE:
+            case wimp_USER_MESSAGE_RECORDED:
+                if (block.message.action == message_QUIT) {
+                    running = false;
+                } else if (block.message.action == message_DATA_LOAD) {
+                    workspace.handle_data_load(block.message);
+                }
+                break;
+
+            default:
+                break;
+        }
+    }
+}
+    wimp_close_down(task_handle);
+    return 0;
+}

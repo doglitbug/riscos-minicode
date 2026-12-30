@@ -1,0 +1,245 @@
+#include "FileTree.h"
+#include <algorithm>
+#include <cstring>
+#include "oslib/os.h"
+#include "oslib/osgbpb.h"
+#include "oslib/osfile.h"
+
+namespace {
+    const int kTopPadding   = 12; // OS units above root row
+    const int kRowHeight    = 36; // OS units per tree row (18 px)
+    const int kLeftPadding  = 16; // Left margin in OS units
+    const int kIndentStep   = 32; // Indentation per depth level (16 px)
+    const int kBoxHalfSize  = 8;  // Half-size of [+]/[-] box (16x16 OS units = 8x8 px)
+
+    bool sort_nodes(const TreeNode &a, const TreeNode &b) {
+        if (a.is_dir != b.is_dir) {
+            return a.is_dir > b.is_dir; // Directories before files
+        }
+        return a.name < b.name;
+    }
+
+    std::string leaf_name(const std::string &path) {
+        std::size_t pos = path.find_last_of(".:");
+        if (pos != std::string::npos && pos + 1 < path.size()) {
+            return path.substr(pos + 1);
+        }
+        return path;
+    }
+}
+
+FileTree::FileTree() {}
+
+void FileTree::set_root(const std::string &dir_path) {
+    root_ = TreeNode();
+    root_.full_path = dir_path;
+    root_.name = leaf_name(dir_path);
+    root_.is_dir = true;
+    root_.depth = 0;
+    root_.expanded = true;
+
+    load_children(root_);
+    rebuild_visible_rows();
+}
+
+void FileTree::load_children(TreeNode &node) {
+    node.children.clear();
+    node.children_loaded = true;
+
+    char buffer[2048];
+    int context = 0;
+
+    while (context != -1) {
+        int read_count = 0;
+        os_error *err = xosgbpb_dir_entries_info(
+            node.full_path.c_str(),
+            reinterpret_cast<osgbpb_info_list*>(buffer),
+            32,
+            context,
+            sizeof(buffer),
+            "*",
+            &read_count,
+            &context
+        );
+
+        if (err != NULL) {
+            break;
+        }
+
+        const char *ptr = buffer;
+        for (int i = 0; i < read_count; ++i) {
+            const osgbpb_info *info = reinterpret_cast<const osgbpb_info*>(ptr);
+
+            TreeNode child;
+            child.name = info->name;
+            child.full_path = node.full_path + "." + child.name;
+            child.is_dir = (info->obj_type == osfile_IS_DIR);
+            child.depth = node.depth + 1;
+            child.expanded = false;
+            child.children_loaded = false;
+            node.children.push_back(child);
+
+            std::size_t name_len = std::strlen(info->name) + 1;
+            std::size_t record_size = (20 + name_len + 3) & ~3u;
+            ptr += record_size;
+        }
+    }
+
+    std::sort(node.children.begin(), node.children.end(), sort_nodes);
+}
+
+void FileTree::rebuild_visible_rows() {
+    visible_rows_.clear();
+    if (!root_.full_path.empty()) {
+        collect_visible(root_, true, 0);
+    }
+}
+
+void FileTree::collect_visible(TreeNode &node, bool is_last, unsigned int active_guides) {
+    VisibleRow row;
+    row.node = &node;
+    row.is_last_sibling = is_last;
+    row.active_guides = active_guides;
+    visible_rows_.push_back(row);
+
+    if (node.is_dir && node.expanded) {
+        unsigned int child_guides = active_guides;
+        if (!is_last && node.depth < 31) {
+            child_guides |= (1u << node.depth);
+        }
+        for (std::size_t i = 0; i < node.children.size(); ++i) {
+            bool child_is_last = (i + 1 == node.children.size());
+            collect_visible(node.children[i], child_is_last, child_guides);
+        }
+    }
+}
+
+int FileTree::content_height() const {
+    return kTopPadding + static_cast<int>(visible_rows_.size()) * kRowHeight + 40;
+}
+
+int FileTree::content_width() const {
+    int max_w = 320;
+    for (std::size_t i = 0; i < visible_rows_.size(); ++i) {
+        const TreeNode *n = visible_rows_[i].node;
+        int w = kLeftPadding + (n->depth * kIndentStep) + 32 + static_cast<int>(n->name.size()) * 16 + 32;
+        if (w > max_w) max_w = w;
+    }
+    return max_w;
+}
+
+void FileTree::draw_twisty(int cx, int cy, bool expanded) {
+    // White background inside the 16x16 OS-unit twisty box
+    wimp_set_colour(wimp_COLOUR_WHITE);
+    os_plot(os_MOVE_TO, cx - kBoxHalfSize, cy - kBoxHalfSize);
+    os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, kBoxHalfSize * 2, kBoxHalfSize * 2);
+
+    // Mid-dark-grey border + '-' bar
+    wimp_set_colour(wimp_COLOUR_MID_DARK_GREY);
+    os_plot(os_MOVE_TO, cx - kBoxHalfSize, cy - kBoxHalfSize);
+    os_plot(os_PLOT_TO, cx + kBoxHalfSize, cy - kBoxHalfSize);
+    os_plot(os_PLOT_TO, cx + kBoxHalfSize, cy + kBoxHalfSize);
+    os_plot(os_PLOT_TO, cx - kBoxHalfSize, cy + kBoxHalfSize);
+    os_plot(os_PLOT_TO, cx - kBoxHalfSize, cy - kBoxHalfSize);
+
+    // Horizontal '-' stroke
+    wimp_set_colour(wimp_COLOUR_BLACK);
+    os_plot(os_MOVE_TO, cx - 4, cy);
+    os_plot(os_PLOT_TO, cx + 4, cy);
+
+    // Vertical '+' stroke if collapsed
+    if (!expanded) {
+        os_plot(os_MOVE_TO, cx, cy - 4);
+        os_plot(os_PLOT_TO, cx, cy + 4);
+    }
+}
+
+
+void FileTree::redraw(const wimp_draw &redraw) {
+    int origin_x = redraw.box.x0 - redraw.xscroll;
+    int origin_y = redraw.box.y1 - redraw.yscroll;
+
+    int y = origin_y - kTopPadding;
+
+    for (std::size_t i = 0; i < visible_rows_.size(); ++i) {
+        const VisibleRow &row = visible_rows_[i];
+        const TreeNode *node = row.node;
+
+        int row_top    = y;
+        int row_bottom = y - kRowHeight;
+        int row_mid_y  = y - (kRowHeight / 2);
+        int text_y     = y - 4; // Top of VDU character cell (32 OS units tall inside 36-unit row)
+
+        // 1. Highlight bar if this file is currently selected
+        bool is_selected = (!node->is_dir && node->full_path == selected_file_);
+        if (is_selected) {
+            wimp_set_colour(wimp_COLOUR_LIGHT_BLUE);
+            os_plot(os_MOVE_TO, origin_x, row_top);
+            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 4096, -kRowHeight);
+        }
+
+        // 2. Draw vertical ancestor continuation lines
+        wimp_set_colour(wimp_COLOUR_MID_LIGHT_GREY);
+        for (int d = 0; d < node->depth; ++d) {
+            if (row.active_guides & (1u << d)) {
+            int gx = origin_x + kLeftPadding + (d * kIndentStep) + kBoxHalfSize;
+            os_plot(os_MOVE_TO, gx, row_top);
+            os_plot(os_PLOT_TO, gx, row_bottom);
+        }
+   }
+
+// 3. Draw branch connector ('|-' or 'L-') for non-root items
+int node_x = origin_x + kLeftPadding + (node->depth * kIndentStep);
+if (node->depth > 0) {
+    int parent_gx = origin_x + kLeftPadding + (node->depth - 1) * kIndentStep + kBoxHalfSize;
+    int branch_end_x = node->is_dir ? (node_x) : (node_x + 12);
+
+    os_plot(os_MOVE_TO, parent_gx, row_top);
+    os_plot(os_PLOT_TO, parent_gx, row.is_last_sibling ? row_mid_y : row_bottom);
+
+    os_plot(os_MOVE_TO, parent_gx, row_mid_y);
+    os_plot(os_PLOT_TO, branch_end_x, row_mid_y);
+}
+
+
+        // 4. Draw [+]/[-] twisty for directories, then label text
+        int label_x = node_x + 16;
+        if (node->is_dir) {
+            draw_twisty(node_x + kBoxHalfSize, row_mid_y, node->expanded);
+            label_x = node_x + 26;
+        }
+
+        wimp_set_colour(is_selected ? wimp_COLOUR_WHITE : wimp_COLOUR_BLACK);
+        os_plot(os_MOVE_TO, label_x, text_y);
+        os_write0(node->name.c_str());
+
+        y -= kRowHeight;
+    }
+}
+
+std::string FileTree::handle_click(int work_x, int work_y) {
+    (void)work_x;
+    int offset_y = -work_y;
+
+    if (offset_y < kTopPadding) {
+        return "";
+    }
+
+    int row_index = (offset_y - kTopPadding) / kRowHeight;
+    if (row_index < 0 || static_cast<std::size_t>(row_index) >= visible_rows_.size()) {
+        return "";
+    }
+
+    TreeNode *clicked = visible_rows_[static_cast<std::size_t>(row_index)].node;
+    if (clicked->is_dir) {
+        clicked->expanded = !clicked->expanded;
+        if (clicked->expanded && !clicked->children_loaded) {
+            load_children(*clicked);
+        }
+        rebuild_visible_rows();
+        return "";
+    } else {
+        selected_file_ = clicked->full_path;
+        return selected_file_;
+    }
+}

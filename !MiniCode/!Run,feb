@@ -1,0 +1,3 @@
+Set MiniCode$Dir <Obey$Dir>
+WimpSlot -min 2048K -max 2048K
+Run <MiniCode$Dir>.!RunImage %*0
