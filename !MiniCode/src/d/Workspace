@@ -2,7 +2,7 @@ src/Workspace.o: src/Workspace.cpp src/Workspace.h /OSLib:/oslib/wimp.h \
  /OSLib:/oslib/types.h /OSLib:/oslib/os.h /OSLib:/oslib/oscore32.h \
  /OSLib:/oslib/osf32.h /OSLib:/oslib/osspriteop.h /OSLib:/oslib/font.h \
  /OSLib:/oslib/wimp32.h src/FileTree.h src/GapBuffer.h \
- /OSLib:/oslib/wimpspriteop.h /OSLib:/oslib/colourtrans.h \
- /OSLib:/oslib/coltrans32.h /OSLib:/oslib/osfile.h \
- /OSLib:/oslib/fileswitch.h /OSLib:/oslib/fileswch32.h \
- /OSLib:/oslib/wimpreadsysinfo.h
+ src/SyntaxHighlighter.h /OSLib:/oslib/wimpspriteop.h \
+ /OSLib:/oslib/colourtrans.h /OSLib:/oslib/coltrans32.h \
+ /OSLib:/oslib/osfile.h /OSLib:/oslib/fileswitch.h \
+ /OSLib:/oslib/fileswch32.h /OSLib:/oslib/wimpreadsysinfo.h

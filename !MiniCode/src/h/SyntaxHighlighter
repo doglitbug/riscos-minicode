@@ -1,0 +1,90 @@
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+enum class TokenType {
+    Normal,
+    Keyword,
+    Type,
+    Attribute,
+    String,
+    Comment,
+    Preprocessor,
+    Number
+};
+
+struct TokenSpan {
+    std::size_t start;
+    std::size_t length;
+    TokenType type;
+
+    TokenSpan(std::size_t s, std::size_t len, TokenType t)
+        : start(s), length(len), type(t) {}
+};
+
+struct LanguageRule {
+    std::string name;
+    std::set<std::string> folders;
+    std::set<std::string> extensions;
+    std::set<std::string> filenames;
+    std::set<unsigned int> filetypes;
+
+    std::string line_comment;
+    std::string block_comment_start;
+    std::string block_comment_end;
+    std::string string_delimiters;
+    char escape_char;
+    std::string preprocessor_prefix;
+    bool tag_mode;
+    bool case_sensitive;
+
+    std::set<std::string> keywords;
+    std::set<std::string> types;
+    std::set<std::string> attributes;
+
+    LanguageRule() : escape_char('\0'), tag_mode(false), case_sensitive(true) {}
+};
+
+class SyntaxHighlighter {
+public:
+    virtual ~SyntaxHighlighter() {}
+    virtual void tokenize_line(const std::string &line,
+                               int &in_out_state,
+                               std::vector<TokenSpan> &out_tokens) const = 0;
+};
+
+class PlainTextHighlighter : public SyntaxHighlighter {
+public:
+    void tokenize_line(const std::string &line,
+                       int &in_out_state,
+                       std::vector<TokenSpan> &out_tokens) const override;
+};
+
+class RuleBasedHighlighter : public SyntaxHighlighter {
+public:
+    explicit RuleBasedHighlighter(const LanguageRule &rule);
+    void tokenize_line(const std::string &line,
+                       int &in_out_state,
+                       std::vector<TokenSpan> &out_tokens) const override;
+
+private:
+    const LanguageRule &rule_;
+    std::string normalize(const std::string &word) const;
+};
+
+class HighlighterRegistry {
+public:
+    // Scans <MiniCode$Dir>.Syntax for language definition files
+    void load_from_directory(const std::string &syntax_dir);
+
+    // Returns a highlighter matching the file path / RISC OS filetype (falls back to PlainText)
+    std::unique_ptr<SyntaxHighlighter> create_for_file(const std::string &file_path) const;
+
+private:
+    std::vector<LanguageRule> rules_;
+    bool parse_rule_file(const std::string &path, LanguageRule &out_rule);
+};

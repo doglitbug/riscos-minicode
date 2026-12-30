@@ -166,6 +166,8 @@ void Workspace::create() {
     const char *start_dir = std::getenv("MiniCode$Dir");
     if (start_dir != NULL && start_dir[0] != '\0') {
         open_directory(start_dir);
+        //TODO CHange this to <MiniCode$Dir> ?
+        syntax_registry_.load_from_directory(std::string(start_dir) + ".Syntax");
     }
 }
 
@@ -299,58 +301,69 @@ void Workspace::redraw_sidebar(const wimp_draw &redraw) {
 }
 
 void Workspace::redraw_editor(const wimp_draw &redraw) {
-    const int kLineHeight  = 36;
-    const int kGutterWidth = 96;
-    const int kCharWidth   = 16; // VDU system font width in OS units
-
     int origin_x = redraw.box.x0 - redraw.xscroll;
     int origin_y = redraw.box.y1 - redraw.yscroll;
 
-    // Gutter background
+    // 1. Gutter background
     wimp_set_colour(wimp_COLOUR_VERY_LIGHT_GREY);
     os_plot(os_MOVE_TO, origin_x, redraw.clip.y1);
-    os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, kGutterWidth, redraw.clip.y0 - redraw.clip.y1);
+    os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, kEditorGutterWidth, redraw.clip.y0 - redraw.clip.y1);
 
-    // Vertical gutter divider
+    // 2. Vertical gutter divider
     wimp_set_colour(wimp_COLOUR_MID_LIGHT_GREY);
-    os_plot(os_MOVE_TO, origin_x + kGutterWidth, redraw.clip.y1);
-    os_plot(os_PLOT_TO, origin_x + kGutterWidth, redraw.clip.y0);
+    os_plot(os_MOVE_TO, origin_x + kEditorGutterWidth, redraw.clip.y1);
+    os_plot(os_PLOT_TO, origin_x + kEditorGutterWidth, redraw.clip.y0);
+
+    // Helper mapping semantic TokenType to RISC OS Wimp colours
+    auto token_colour = [](TokenType t) -> wimp_colour {
+        switch (t) {
+            case TokenType::Keyword:      return wimp_COLOUR_DARK_BLUE;
+            case TokenType::Type:         return wimp_COLOUR_DARK_GREEN;
+            case TokenType::Attribute:    return wimp_COLOUR_MID_DARK_GREY;
+            case TokenType::String:       return wimp_COLOUR_RED;
+            case TokenType::Comment:      return wimp_COLOUR_MID_DARK_GREY;
+            case TokenType::Preprocessor: return wimp_COLOUR_ORANGE;
+            case TokenType::Number:       return wimp_COLOUR_LIGHT_BLUE;
+            case TokenType::Normal:
+            default:                      return wimp_COLOUR_BLACK;
+        }
+    };
 
     std::size_t total_lines = buffer_.line_count();
     std::size_t cur_line = buffer_.cursor_line();
     std::size_t cur_col  = buffer_.cursor_column();
 
     std::string line_text;
+    std::vector<TokenSpan> tokens;
     char num_buf[16];
 
     for (std::size_t i = 0; i < total_lines; ++i) {
-        int row_top    = origin_y - static_cast<int>(i) * kLineHeight;
-        int row_bottom = row_top - kLineHeight;
+        int row_top    = origin_y - static_cast<int>(i) * kEditorLineHeight;
+        int row_bottom = row_top - kEditorLineHeight;
         if (row_bottom > redraw.clip.y1) continue;
         if (row_top < redraw.clip.y0) break;
 
-        // Subtle highlight on current line
+        // 3. Subtle highlight on the active cursor line
         if (i == cur_line && !active_file_path_.empty()) {
             wimp_set_colour(wimp_COLOUR_CREAM);
-            os_plot(os_MOVE_TO, origin_x + kGutterWidth + 2, row_top);
-            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 32768, -kLineHeight);
+            os_plot(os_MOVE_TO, origin_x + kEditorGutterWidth + 2, row_top);
+            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 32768, -kEditorLineHeight);
         }
 
-        // Line number
+        // 4. Line number in gutter
         snprintf(num_buf, sizeof(num_buf), "%4u", static_cast<unsigned int>(i + 1));
         wimp_set_colour(i == cur_line ? wimp_COLOUR_BLACK : wimp_COLOUR_MID_DARK_GREY);
         os_plot(os_MOVE_TO, origin_x + 12, row_top - 4);
         os_write0(num_buf);
 
-         // Expand tabs to 4 spaces and replace non-printable VDU control bytes with '.'
+        // 5. Expand tabs to 4 spaces & sanitize non-printable VDU control characters
         buffer_.get_line(i, line_text);
-        std::string expanded;
         std::size_t max_chars = line_text.size() < 1024 ? line_text.size() : 1024;
+        std::string expanded;
         expanded.reserve(max_chars);
         for (std::size_t c = 0; c < max_chars; ++c) {
             unsigned char ch = static_cast<unsigned char>(line_text[c]);
             if (ch == '\t') {
-            //TODO Set tab size as adjustable?
                 expanded.append(4 - (expanded.size() % 4), ' ');
             } else if (ch < 32 || ch >= 127) {
                 expanded.push_back('.');
@@ -359,22 +372,41 @@ void Workspace::redraw_editor(const wimp_draw &redraw) {
             }
         }
 
-        wimp_set_colour(wimp_COLOUR_BLACK);
-        os_plot(os_MOVE_TO, origin_x + kGutterWidth + 16, row_top - 4);
-        os_write0(expanded.c_str());
+        // 6. Tokenize & paint colored syntax spans
+        int state = (i < line_states_.size()) ? line_states_[i] : 0;
+        if (active_highlighter_) {
+            active_highlighter_->tokenize_line(expanded, state, tokens);
+        } else {
+            tokens.clear();
+            if (!expanded.empty()) {
+                tokens.push_back(TokenSpan(0, expanded.size(), TokenType::Normal));
+            }
+        }
 
-        // Draw caret bar on active line
+        for (const auto &span : tokens) {
+            wimp_set_colour(token_colour(span.type));
+            int span_x = origin_x + kEditorGutterWidth + kEditorLeftPad +
+                         static_cast<int>(span.start) * kEditorCharWidth;
+            os_plot(os_MOVE_TO, span_x, row_top - 4);
+            std::string slice = expanded.substr(span.start, span.length);
+            os_write0(slice.c_str());
+        }
+
+        // 7. Caret bar on the active line
         if (i == cur_line && !active_file_path_.empty()) {
-            // Compute visual column accounting for tabs
             std::size_t vis_col = 0;
             for (std::size_t c = 0; c < cur_col && c < line_text.size(); ++c) {
-                if (line_text[c] == '\t') vis_col += 4 - (vis_col % 4);
-                else ++vis_col;
+                if (line_text[c] == '\t') {
+                    vis_col += 4 - (vis_col % 4);
+                } else {
+                    ++vis_col;
+                }
             }
-            int caret_x = origin_x + kGutterWidth + 16 + static_cast<int>(vis_col) * kCharWidth;
+            int caret_x = origin_x + kEditorGutterWidth + kEditorLeftPad +
+                          static_cast<int>(vis_col) * kEditorCharWidth;
             wimp_set_colour(wimp_COLOUR_DARK_BLUE);
             os_plot(os_MOVE_TO, caret_x, row_top - 2);
-            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 4, -(kLineHeight - 4));
+            os_plot(os_PLOT_RECTANGLE | os_PLOT_BY, 4, -(kEditorLineHeight - 4));
         }
     }
 }
@@ -424,6 +456,9 @@ void Workspace::open_directory(const std::string &dir_path) {
 void Workspace::open_file(const std::string &file_path) {
     active_file_path_ = file_path;
     buffer_.load_from_file(file_path);
+
+    active_highlighter_ = syntax_registry_.create_for_file(file_path);
+    rebuild_line_states();
 
     // Reset editor scroll to top-left and update scrollable extent
     wimp_window_state e_state;
@@ -785,3 +820,17 @@ void Workspace::handle_key_pressed(int key_code) {
     }
 }
 
+void Workspace::rebuild_line_states() {
+    std::size_t count = buffer_.line_count();
+    line_states_.assign(count, 0);
+    if (!active_highlighter_) return;
+
+    int state = 0;
+    std::string line_text;
+    std::vector<TokenSpan> scratch;
+    for (std::size_t i = 0; i < count; ++i) {
+        line_states_[i] = state;
+        buffer_.get_line(i, line_text);
+        active_highlighter_->tokenize_line(line_text, state, scratch);
+    }
+}

@@ -4,6 +4,7 @@
 #include "oslib/wimp.h"
 #include "FileTree.h"
 #include "GapBuffer.h"
+#include "SyntaxHighlighter.h"
 
 class Workspace {
 public:
@@ -51,4 +52,9 @@ private:
     void refresh_editor();
 
     GapBuffer buffer_;
+
+    HighlighterRegistry syntax_registry_;
+    std::unique_ptr<SyntaxHighlighter> active_highlighter_;
+    std::vector<int> line_states_;
+    void rebuild_line_states();
 };

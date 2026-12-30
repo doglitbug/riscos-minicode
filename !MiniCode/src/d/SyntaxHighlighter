@@ -1,0 +1,5 @@
+src/SyntaxHighlighter.o: src/SyntaxHighlighter.cpp \
+ src/SyntaxHighlighter.h /OSLib:/oslib/osfile.h /OSLib:/oslib/types.h \
+ /OSLib:/oslib/os.h /OSLib:/oslib/oscore32.h /OSLib:/oslib/osf32.h \
+ /OSLib:/oslib/fileswitch.h /OSLib:/oslib/fileswch32.h \
+ /OSLib:/oslib/osgbpb.h /OSLib:/oslib/osgbpb32.h

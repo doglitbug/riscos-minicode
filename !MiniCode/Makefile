@@ -9,7 +9,8 @@ LDFLAGS  = -static -LOSLib: -lOSLib32
 OBJS     = src.o.main \
 	src.o.Workspace \
 	src.o.FileTree \
-	src.o.GapBuffer
+	src.o.GapBuffer \
+	src.o.SyntaxHighlighter
 
 all: $(TARGET)
 
@@ -26,7 +27,8 @@ $(OBJS): src.o.%: src.cpp.%
 -include src.d.main \
 	src.d.Workspace \
 	src.d.FileTree \
-	src.d.GapBuffer
+	src.d.GapBuffer \
+	src.d.SyntaxHighlighter
 
 clean:
 	remove $(ELF)

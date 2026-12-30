@@ -1,0 +1,17 @@
+name = Obey
+folders =
+extensions = obey
+filenames = !boot, !run, !build
+filetypes = FEB
+
+line_comment = |
+block_comment_start =
+block_comment_end =
+string_delimiters = "
+escape_char =
+preprocessor_prefix =
+tag_mode = false
+case_sensitive = false
+
+keywords = set setmacro seteval unset if then else endif run obey iconsprites rmload rmensure dir error echo repeat until while endwhile
+types = obey$dir minicode$dir wimp$scrapdir
