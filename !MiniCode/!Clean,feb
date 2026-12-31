@@ -1,0 +1,4 @@
+Set MiniCode$Dir <Obey$Dir>
+WimpSlot -min 32768K -max 32768K
+Dir <MiniCode$Dir>
+make clean
