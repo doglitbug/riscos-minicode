@@ -1,0 +1,53 @@
+#pragma once
+
+#include <string>
+#include "oslib/wimp.h"
+
+struct SidebarAction {
+    bool handled;
+    std::string file_to_open;
+    int line_number;
+
+    SidebarAction()
+        : handled(false), line_number(-1) {}
+
+    static SidebarAction none() {
+        return SidebarAction();
+    }
+
+    static SidebarAction consumed() {
+        SidebarAction a;
+        a.handled = true;
+        return a;
+    }
+
+    static SidebarAction open_file(const std::string &path, int line = -1) {
+        SidebarAction a;
+        a.handled = true;
+        a.file_to_open = path;
+        a.line_number = line;
+        return a;
+    }
+};
+
+class ISidebarPane {
+public:
+    virtual ~ISidebarPane() {}
+
+    // Create the pane's Wimp child window (with or without title bar / scrollbars)
+    virtual void create() = 0;
+
+    // Position and show the pane inside parent_w, or close it when visible == false
+    virtual void layout(wimp_w parent_w, int x0, int y0, int x1, int y1, bool visible, bits flags) = 0;
+
+    // Handle Wimp events for this pane's window handle; return true if handled
+    virtual bool handle_open_request(const wimp_open &open_block) = 0;
+    virtual bool handle_redraw(wimp_w window_handle) = 0;
+    virtual SidebarAction handle_mouse_click(const wimp_pointer &pointer) = 0;
+
+    // Notify the pane when the workspace root directory or active file changes
+    virtual void on_directory_changed(const std::string &root_dir) { (void)root_dir; }
+    virtual void on_file_saved(const std::string &file_path) { (void)file_path; }
+
+    virtual wimp_w handle() const = 0;
+};

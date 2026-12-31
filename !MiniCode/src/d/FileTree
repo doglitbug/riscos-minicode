@@ -1,6 +1,7 @@
-src/FileTree.o: src/FileTree.cpp src/FileTree.h /OSLib:/oslib/wimp.h \
- /OSLib:/oslib/types.h /OSLib:/oslib/os.h /OSLib:/oslib/oscore32.h \
- /OSLib:/oslib/osf32.h /OSLib:/oslib/osspriteop.h /OSLib:/oslib/font.h \
- /OSLib:/oslib/wimp32.h /OSLib:/oslib/osgbpb.h /OSLib:/oslib/fileswitch.h \
+src/FileTree.o: src/FileTree.cpp src/FileTree.h src/ISidebarPane.h \
+ /OSLib:/oslib/wimp.h /OSLib:/oslib/types.h /OSLib:/oslib/os.h \
+ /OSLib:/oslib/oscore32.h /OSLib:/oslib/osf32.h \
+ /OSLib:/oslib/osspriteop.h /OSLib:/oslib/font.h /OSLib:/oslib/wimp32.h \
+ /OSLib:/oslib/osgbpb.h /OSLib:/oslib/fileswitch.h \
  /OSLib:/oslib/fileswch32.h /OSLib:/oslib/osgbpb32.h \
  /OSLib:/oslib/osfile.h /OSLib:/oslib/wimpspriteop.h

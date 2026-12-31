@@ -30,16 +30,18 @@ namespace {
 
 Workspace::Workspace()
     : main_w_(0),
-      sidebar_w_(0),
       editor_w_(0),
       status_w_(0),
       sidebar_width_(kSidebarWidth),
-      is_open_(false) {}
+      is_open_(false) {
+        sidebars_[0] = &file_tree_;
+        sidebars_[1] = nullptr; //GitStatus pane
+        sidebars_[2] = nullptr; //Todo pane
+      }
 
 Workspace::~Workspace() {
     if (status_w_) wimp_delete_window(status_w_);
     if (editor_w_)  wimp_delete_window(editor_w_);
-    if (sidebar_w_) wimp_delete_window(sidebar_w_);
     if (main_w_)    wimp_delete_window(main_w_);
 }
 
@@ -89,39 +91,11 @@ void Workspace::create() {
     // 1.5 Activity Bar
     activity_bar_.create();
 
-    // 2. Left File-Tree Sidebar Pane (borderless child window with scrollbars)
-    std::memset(&win, 0, sizeof(win));
-    win.visible.x0 = 200;
-    win.visible.y0 = 200;
-    win.visible.x1 = 200 + sidebar_width_;
-    win.visible.y1 = 200 + kDefaultHeight;
-    win.next = wimp_TOP;
-    win.flags = wimp_WINDOW_TITLE_ICON |
-                wimp_WINDOW_HSCROLL |
-                wimp_WINDOW_VSCROLL |
-                wimp_WINDOW_NEW_FORMAT;
-    win.work_fg  = wimp_COLOUR_BLACK;
-    win.work_bg  = wimp_COLOUR_VERY_LIGHT_GREY;
-    win.scroll_outer = wimp_COLOUR_MID_DARK_GREY;
-    win.scroll_inner = wimp_COLOUR_VERY_LIGHT_GREY;
-    win.extent.x0 = 0;
-    win.extent.y0 = -4096;
-    win.extent.x1 = sidebar_width_;
-    win.extent.y1 = 0;
-    win.work_flags = (wimp_BUTTON_CLICK << wimp_ICON_BUTTON_TYPE_SHIFT);
-    win.sprite_area = wimpspriteop_AREA;
-    win.title_fg = wimp_COLOUR_BLACK;
-    win.title_bg = wimp_COLOUR_LIGHT_GREY;
-    win.highlight_bg = wimp_COLOUR_CREAM;
-    win.title_flags = wimp_ICON_TEXT |
-                      wimp_ICON_HCENTRED |
-                      wimp_ICON_VCENTRED |
-                      (wimp_COLOUR_BLACK << wimp_ICON_FG_COLOUR_SHIFT) |
-                      (wimp_COLOUR_LIGHT_GREY << wimp_ICON_BG_COLOUR_SHIFT);
-    std::strncpy(win.title_data.text, "Explorer", 12);
-    win.icon_count = 0;
-
-    sidebar_w_ = wimp_create_window(&win);
+    // Sidebars
+    // TODO remove magic number
+    for (int i=0; i < 3; ++i) {
+        if (sidebars_[i]) sidebars_[i]->create();
+    }
 
     // 3. Right Code Editor Pane (borderless child window with H & V scrollbars)
     std::memset(&win, 0, sizeof(win));
@@ -226,40 +200,31 @@ void Workspace::layout_children(const os_box &parent_visible) {
     int sidebar_x0 = parent_visible.x0 + act_w;
     int editor_x0  = sidebar_x0;
 
-    // 1. Dock Sidebar Pane next to Activity Bar (if visible)
-    if (activity_bar_.is_sidebar_visible()) {
-        int clamped_sidebar = sidebar_width_;
-        int max_sidebar     = total_w - act_w - 200;
-        if (clamped_sidebar > max_sidebar) {
-            clamped_sidebar = (max_sidebar > 120) ? max_sidebar : 100;
-        }
-
-        if (activity_bar_.active_activity() == SidebarActivity::Explorer) {
-            update_sidebar_extent();
-        }
-
-        const int kTitleBarHeight = 44; // Standard Wimp titlebar height in OS units
-        wimp_window_state s_state;
-        s_state.w = sidebar_w_;
-        wimp_get_window_state(&s_state);
-
-        wimp_open s_open;
-        s_open.w          = sidebar_w_;
-        s_open.visible.x0 = sidebar_x0;
-        s_open.visible.y0 = content_y0 + kScrollbarSize;
-        s_open.visible.x1 = sidebar_x0 + clamped_sidebar - kScrollbarSize;
-        s_open.visible.y1 = parent_visible.y1 - kTitleBarHeight;
-        s_open.xscroll    = s_state.xscroll;
-        s_open.yscroll    = s_state.yscroll;
-        s_open.next       = wimp_TOP;
-
-        wimp_open_window_nested(&s_open, main_w_, top_left_flags);
-
-        editor_x0 = sidebar_x0 + clamped_sidebar + kDividerGap;
-    } else {
-        wimp_close_window(sidebar_w_);
-        editor_x0 = sidebar_x0 + kDividerGap;
+    // 1. Sidebars
+    int active_idx = static_cast<int>(activity_bar_.active_activity());
+    int clamped_sidebar = sidebar_width_;
+    int max_sidebar     = total_w - act_w - 200;
+    if (clamped_sidebar > max_sidebar) {
+        clamped_sidebar = (max_sidebar > 120) ? max_sidebar : 100;
     }
+
+    bool any_sidebar_open = false;
+    for (int i = 0; i < 3; ++i) {
+        if (!sidebars_[i]) continue;
+        bool show = activity_bar_.is_sidebar_visible() && (i == active_idx);
+        sidebars_[i]->layout(main_w_,
+                             sidebar_x0,
+                             content_y0 + kScrollbarSize,
+                             sidebar_x0 + clamped_sidebar - kScrollbarSize,
+                             parent_visible.y1,
+                             show,
+                             top_left_flags);
+        if (show) any_sidebar_open = true;
+    }
+
+    editor_x0 = any_sidebar_open ? (sidebar_x0 + clamped_sidebar + kDividerGap)
+                                 : (sidebar_x0 + kDividerGap);
+
 
     // 2. Dock Editor Pane on the right (above status bar)
     wimp_window_state e_state;
@@ -304,34 +269,24 @@ void Workspace::handle_close_request() {
 }
 
 void Workspace::handle_redraw(wimp_w window_handle) {
+    for (int i = 0; i < 3; ++i) {
+        if (sidebars_[i] && sidebars_[i]->handle_redraw(window_handle)) {
+            return;
+        }
+    }
+
     wimp_draw redraw;
     redraw.w = window_handle;
 
     osbool more = wimp_redraw_window(&redraw);
     while (more) {
-        if (window_handle == sidebar_w_) {
-            redraw_sidebar(redraw);
-        } else if (window_handle == editor_w_) {
+        if (window_handle == editor_w_) {
             redraw_editor(redraw);
         } else if (window_handle == status_w_) {
             redraw_status(redraw);
         }
         more = wimp_get_rectangle(&redraw);
     }
-}
-
-void Workspace::redraw_sidebar(const wimp_draw &redraw) {
-     switch (activity_bar_.active_activity()) {
-    case SidebarActivity::Explorer:
-        file_tree_.redraw(redraw);
-        break;
-    case SidebarActivity::GitStatus:
-        // Draw "GIT STATUS" header / placeholder text
-        break;
-    case SidebarActivity::TodoList:
-        // Draw "TODO LIST" header / placeholder text
-        break;
-        }
 }
 
 void Workspace::redraw_editor(const wimp_draw &redraw) {
@@ -482,13 +437,15 @@ void Workspace::redraw_status(const wimp_draw &redraw) {
 }
 
 void Workspace::open_directory(const std::string &dir_path) {
-    file_tree_.set_root(dir_path);
-    update_sidebar_extent();
-    wimp_force_redraw(sidebar_w_, 0, -16384, 2048, 0);
+  file_tree_.set_root(dir_path);
+  for (int i = 0; i < 3; ++i) {
+    if (sidebars_[i]) sidebars_[i]->on_directory_changed(dir_path);
+  }
 }
 
 void Workspace::open_file(const std::string &file_path) {
-    active_file_path_ = file_path;
+  active_file_path_ = file_path;
+
     buffer_.load_from_file(file_path);
 
     active_highlighter_ = syntax_registry_.create_for_file(file_path);
@@ -514,27 +471,6 @@ void Workspace::open_file(const std::string &file_path) {
     wimp_set_caret_position(editor_w_, static_cast<wimp_i>(-1), 0, 0, -1, 0);
 }
 
-void Workspace::update_sidebar_extent() {
-    wimp_window_state state;
-    state.w = main_w_;
-    wimp_get_window_state(&state);
-    int min_height = (state.visible.y1 - state.visible.y0) + 64;
-    if (min_height < 2048) min_height = 2048;
-
-    int tree_h = file_tree_.content_height();
-    int final_h = (tree_h > min_height) ? tree_h : min_height;
-
-    int tree_w = file_tree_.content_width();
-    int final_w = (tree_w > sidebar_width_) ? tree_w : sidebar_width_;
-
-    os_box extent;
-    extent.x0 = 0;
-    extent.y0 = -final_h;
-    extent.x1 = final_w;
-    extent.y1 = 0;
-    wimp_set_extent(sidebar_w_, &extent);
-}
-
 void Workspace::update_editor_extent() {
     const int kLineHeight = 36;
     int content_h = static_cast<int>(buffer_.line_count()) * kLineHeight + 120;
@@ -548,65 +484,74 @@ void Workspace::update_editor_extent() {
     wimp_set_extent(editor_w_, &extent);
 }
 
-
 void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
+    // 1. Activity Bar icon clicks (toggles active sidebar pane or collapses it)
     if (activity_bar_.handle_mouse_click(pointer)) {
-       wimp_window_state main_state;
-       main_state.w = main_w_;
-       wimp_get_window_state(&main_state);
-       layout_children(main_state.visible);
+        wimp_window_state main_state;
+        main_state.w = main_w_;
+        wimp_get_window_state(&main_state);
+        layout_children(main_state.visible);
 
-        if (activity_bar_.is_sidebar_visible()) {
-           wimp_force_redraw(sidebar_w_, 0, -16384, sidebar_width_, 0);
+        int active_idx = static_cast<int>(activity_bar_.active_activity());
+        if (activity_bar_.is_sidebar_visible() &&
+            active_idx >= 0 && active_idx < 3 &&
+            sidebars_[active_idx] != nullptr) {
+            wimp_force_redraw(sidebars_[active_idx]->handle(), 0, -16384, 4096, 0);
         }
         return;
     }
 
-
-    if (pointer.w == sidebar_w_ && (pointer.buttons & wimp_CLICK_SELECT)) {
-        wimp_window_state state;
-        state.w = sidebar_w_;
-        wimp_get_window_state(&state);
-
-        // Convert screen coordinates to sidebar work-area coordinates
-        int work_x = pointer.pos.x - (state.visible.x0 - state.xscroll);
-        int work_y = pointer.pos.y - (state.visible.y1 - state.yscroll);
-
-        std::string clicked_file = file_tree_.handle_click(work_x, work_y);
-        if (!clicked_file.empty()) {
-          active_file_path_ = clicked_file;
-          open_file(clicked_file);
-          wimp_force_redraw(editor_w_, 0, -16384, 16384, 0);
+    // 2. Active Sidebar Pane clicks (Explorer, GitStatus, TodoList)
+    for (int i = 0; i < 3; ++i) {
+        if (sidebars_[i] == nullptr) {
+            continue;
         }
+        SidebarAction action = sidebars_[i]->handle_mouse_click(pointer);
+        if (action.handled) {
+            if (!action.file_to_open.empty()) {
+                active_file_path_ = action.file_to_open;
+                open_file(action.file_to_open);
 
-        update_sidebar_extent();
-        wimp_force_redraw(sidebar_w_, 0, -16384, 2048, 0);
-        wimp_force_redraw(status_w_, 0, -40, 4096, 0);
+                // Optional: jump straight to line_number if provided (e.g., from TodoList or GitStatus)
+                if (action.line_number >= 0 && buffer_.line_count() > 0) {
+                    std::size_t target_line = static_cast<std::size_t>(action.line_number);
+                    if (target_line >= buffer_.line_count()) {
+                        target_line = buffer_.line_count() - 1;
+                    }
+                    buffer_.move_cursor_to(buffer_.line_col_to_index(target_line, 0));
+                    ensure_caret_visible();
+                }
+
+                wimp_force_redraw(editor_w_, 0, -65536, 32768, 0);
+                wimp_force_redraw(status_w_, 0, -kStatusHeight, 4096, 0);
+            }
+            return;
+        }
     }
 
-     if (pointer.w == status_w_ && (pointer.buttons & (wimp_CLICK_SELECT | wimp_CLICK_ADJUST))) {
-       wimp_window_state st_state;
-       st_state.w = status_w_;
-       wimp_get_window_state(&st_state);
+    // 3. Status Bar bottom-right resize handle
+    if (pointer.w == status_w_ && (pointer.buttons & (wimp_CLICK_SELECT | wimp_CLICK_ADJUST))) {
+        wimp_window_state st_state;
+        st_state.w = status_w_;
+        wimp_get_window_state(&st_state);
 
-       // Check if click landed on the bottom-right resize icon
-       if (pointer.pos.x >= st_state.visible.x1 - kStatusHeight) {
-           wimp_window_state main_state;
-           main_state.w = main_w_;
-           wimp_get_window_state(&main_state);
+        if (pointer.pos.x >= st_state.visible.x1 - kStatusHeight) {
+            wimp_window_state main_state;
+            main_state.w = main_w_;
+            wimp_get_window_state(&main_state);
 
-           wimp_drag drag;
-           std::memset(&drag, 0, sizeof(drag));
-           drag.w = main_w_;
-           drag.type = wimp_DRAG_SYSTEM_SIZE;
-           drag.initial = main_state.visible;
-           wimp_drag_box(&drag);
-           return;
-       }
-     }
+            wimp_drag drag;
+            std::memset(&drag, 0, sizeof(drag));
+            drag.w = main_w_;
+            drag.type = wimp_DRAG_SYSTEM_SIZE;
+            drag.initial = main_state.visible;
+            wimp_drag_box(&drag);
+            return;
+        }
+    }
 
-        if (pointer.w == editor_w_ && (pointer.buttons & (wimp_CLICK_SELECT | wimp_CLICK_ADJUST))) {
-        // Claim Wimp keyboard focus for editor_w_ (height = -1 hides duplicate Wimp caret)
+    // 4. Editor Pane clicks (claims keyboard focus and positions caret)
+    if (pointer.w == editor_w_ && (pointer.buttons & (wimp_CLICK_SELECT | wimp_CLICK_ADJUST))) {
         wimp_set_caret_position(editor_w_, static_cast<wimp_i>(-1), 0, 0, -1, 0);
 
         if (active_file_path_.empty()) {
@@ -620,7 +565,6 @@ void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
         int work_x = pointer.pos.x - (e_state.visible.x0 - e_state.xscroll);
         int work_y = pointer.pos.y - (e_state.visible.y1 - e_state.yscroll);
 
-        // Determine clicked line
         int line_idx = (-work_y) / kEditorLineHeight;
         if (line_idx < 0) line_idx = 0;
         std::size_t target_line = static_cast<std::size_t>(line_idx);
@@ -628,11 +572,9 @@ void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
             target_line = buffer_.line_count() - 1;
         }
 
-        // Determine target visual column from X coordinate
         int text_x = work_x - (kEditorGutterWidth + kEditorLeftPad);
         int target_vis_col = (text_x > 0) ? ((text_x + (kEditorCharWidth / 2)) / kEditorCharWidth) : 0;
 
-        // Map visual column back to logical character index (accounting for tabs)
         std::string line_text;
         buffer_.get_line(target_line, line_text);
         std::size_t logical_col = 0;
@@ -653,7 +595,7 @@ void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
 void Workspace::handle_data_load(wimp_message &message) {
     // Only handle drops onto our workspace windows
     wimp_w target_w = message.data.data_xfer.w;
-    if (target_w != main_w_ && target_w != sidebar_w_ && target_w != editor_w_) {
+    if (target_w != main_w_ && target_w != file_tree_.handle() && target_w != editor_w_) {
         return;
     }
 
@@ -785,6 +727,9 @@ bool Workspace::save_active_file() {
     if (buffer_.save_to_file(active_file_path_)) {
         buffer_.set_modified(false);
         wimp_force_redraw(status_w_, 0, -kStatusHeight, 4096, 0);
+         for (int i = 0; i < 3; ++i) {
+          if (sidebars_[i]) sidebars_[i]->on_file_saved(active_file_path_);
+         }
         return true;
     }
     return false;
