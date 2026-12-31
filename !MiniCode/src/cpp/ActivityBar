@@ -1,0 +1,175 @@
+#include "ActivityBar.h"
+#include <cstring>
+#include "oslib/wimpspriteop.h"
+
+ActivityBar::ActivityBar()
+    : window_w_(0),
+      width_(88),
+      sidebar_visible_(true),
+      active_activity_(SidebarActivity::Explorer),
+      sprite_area_(nullptr) {
+    empty_text_[0] = '\0';
+    empty_text_[1] = '\0';
+    for (int i = 0; i < kIconCount; ++i) {
+        icons_[i] = -1;
+        indicators_[i] = -1;
+        icon_val_[i][0] = '\0';
+    }
+}
+
+ActivityBar::~ActivityBar() {
+    if (window_w_ != 0) {
+        wimp_delete_window(window_w_);
+        window_w_ = 0;
+    }
+}
+
+void ActivityBar::create(osspriteop_area *sprite_area) {
+    sprite_area_ = sprite_area ? sprite_area : wimpspriteop_AREA;
+
+    wimp_window win;
+    std::memset(&win, 0, sizeof(win));
+    win.visible.x0 = 0;
+    win.visible.y0 = -800;
+    win.visible.x1 = width_;
+    win.visible.y1 = 0;
+    win.xscroll = 0;
+    win.yscroll = 0;
+    win.next = wimp_TOP;
+    win.flags = wimp_WINDOW_NEW_FORMAT | wimp_WINDOW_NO_BOUNDS;
+    win.title_fg = wimp_COLOUR_BLACK;
+    win.title_bg = wimp_COLOUR_LIGHT_GREY;
+    win.work_fg = wimp_COLOUR_BLACK;
+    win.work_bg = wimp_COLOUR_VERY_LIGHT_GREY;
+    win.scroll_outer = wimp_COLOUR_MID_LIGHT_GREY;
+    win.scroll_inner = wimp_COLOUR_VERY_LIGHT_GREY;
+    win.highlight_bg = wimp_COLOUR_CREAM;
+    win.extra_flags = 0;
+    win.extent.x0 = 0;
+    win.extent.y0 = -16384;
+    win.extent.x1 = width_;
+    win.extent.y1 = 0;
+    win.title_flags = 0;
+    win.work_flags = 0;
+    win.sprite_area = sprite_area_;
+    win.xmin = 0;
+    win.ymin = 0;
+    win.icon_count = 0;
+
+    window_w_ = wimp_create_window(&win);
+    create_icons();
+}
+
+void ActivityBar::create_icons() {
+    // Explorer -> GitStatus -> TodoList
+    const char *validations[kIconCount] = {
+        "R6;Ssmall_dir", // Explorer
+        "R6;Ssmall_app", // Git Status
+        "R6;Ssmall_fff"  // TODO List
+    };
+
+    const int top_margin = 12;
+    const int btn_size = 74;
+    const int gap = 8;
+
+    for (int i = 0; i < kIconCount; ++i) {
+        std::strcpy(icon_val_[i], validations[i]);
+
+        int y1 = -top_margin - i * (btn_size + gap);
+        int y0 = y1 - btn_size;
+
+        // 1. Left-edge accent bar (non-clickable, matches bar background until selected)
+        wimp_icon_create ind;
+        std::memset(&ind, 0, sizeof(ind));
+        ind.w = window_w_;
+        ind.icon.extent.x0 = 0;
+        ind.icon.extent.x1 = 6;
+        ind.icon.extent.y0 = y0 + 6;
+        ind.icon.extent.y1 = y1 - 6;
+        ind.icon.flags = wimp_ICON_FILLED
+                       | (wimp_BUTTON_NEVER << wimp_ICON_BUTTON_TYPE_SHIFT)
+                       | (wimp_COLOUR_VERY_LIGHT_GREY << wimp_ICON_BG_COLOUR_SHIFT);
+        indicators_[i] = wimp_create_icon(&ind);
+
+        // 2. Main 3D sprite button shifted slightly right of the accent bar
+        wimp_icon_create ic;
+        std::memset(&ic, 0, sizeof(ic));
+        ic.w = window_w_;
+        ic.icon.extent.x0 = 10;
+        ic.icon.extent.x1 = 10 + btn_size;
+        ic.icon.extent.y0 = y0;
+        ic.icon.extent.y1 = y1;
+
+        ic.icon.flags = wimp_ICON_TEXT
+                      | wimp_ICON_SPRITE
+                      | wimp_ICON_BORDER
+                      | wimp_ICON_FILLED
+                      | wimp_ICON_INDIRECTED
+                      | wimp_ICON_HCENTRED
+                      | wimp_ICON_VCENTRED
+                      | (wimp_BUTTON_CLICK << wimp_ICON_BUTTON_TYPE_SHIFT)
+                      | (wimp_COLOUR_BLACK << wimp_ICON_FG_COLOUR_SHIFT)
+                      | (wimp_COLOUR_VERY_LIGHT_GREY << wimp_ICON_BG_COLOUR_SHIFT);
+
+        ic.icon.data.indirected_text_and_sprite.text = empty_text_;
+        ic.icon.data.indirected_text_and_sprite.validation = icon_val_[i];
+        ic.icon.data.indirected_text_and_sprite.size = 1;
+
+        icons_[i] = wimp_create_icon(&ic);
+    }
+
+    update_icon_states();
+}
+
+void ActivityBar::update_icon_states() {
+    for (int i = 0; i < kIconCount; ++i) {
+        bool selected = sidebar_visible_ && (static_cast<int>(active_activity_) == i);
+
+        // 1. Update button: recessed 3D slab + darker background well when active
+        wimp_icon_flags btn_val = (selected ? wimp_ICON_SELECTED : 0)
+                                | ((selected ? wimp_COLOUR_MID_DARK_GREY : wimp_COLOUR_VERY_LIGHT_GREY)
+                                   << wimp_ICON_BG_COLOUR_SHIFT);
+        wimp_icon_flags btn_mask = wimp_ICON_SELECTED | wimp_ICON_BG_COLOUR;
+        wimp_set_icon_state(window_w_, icons_[i], btn_val, btn_mask);
+
+        // 2. Update left accent bar: blue when active, hidden (matches bar bg) when inactive
+        wimp_icon_flags ind_val = (selected ? wimp_COLOUR_LIGHT_BLUE : wimp_COLOUR_VERY_LIGHT_GREY)
+                                << wimp_ICON_BG_COLOUR_SHIFT;
+        wimp_set_icon_state(window_w_, indicators_[i], ind_val, wimp_ICON_BG_COLOUR);
+    }
+}
+
+void ActivityBar::layout(wimp_w parent_w, int x0, int y0, int y1, bits flags) {
+    wimp_open open_block;
+    open_block.w = window_w_;
+    open_block.visible.x0 = x0;
+    open_block.visible.x1 = x0 + width_;
+    open_block.visible.y0 = y0;
+    open_block.visible.y1 = y1;
+    open_block.xscroll = 0;
+    open_block.yscroll = 0;
+    open_block.next = wimp_TOP;
+    wimp_open_window_nested(&open_block, parent_w, flags);
+}
+
+bool ActivityBar::handle_mouse_click(const wimp_pointer &pointer) {
+    if (pointer.w != window_w_) {
+        return false;
+    }
+
+    for (int i = 0; i < kIconCount; ++i) {
+        if (pointer.i == icons_[i]) {
+            SidebarActivity clicked = static_cast<SidebarActivity>(i);
+            if (sidebar_visible_ && active_activity_ == clicked) {
+                sidebar_visible_ = false;
+            } else {
+                active_activity_ = clicked;
+                sidebar_visible_ = true;
+            }
+            update_icon_states();
+            return true;
+        }
+    }
+    return false;
+}
+

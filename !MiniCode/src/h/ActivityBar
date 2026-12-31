@@ -1,0 +1,42 @@
+#pragma once
+
+#include "oslib/wimp.h"
+#include "oslib/osspriteop.h"
+
+enum class SidebarActivity {
+    Explorer,
+    GitStatus,
+    TodoList
+};
+
+class ActivityBar {
+public:
+    ActivityBar();
+    ~ActivityBar();
+
+    void create(osspriteop_area *sprite_area = nullptr);
+    void layout(wimp_w parent_w, int x0, int y0, int y1, bits flags);
+    bool handle_mouse_click(const wimp_pointer &pointer);
+
+    wimp_w handle() const { return window_w_; }
+    int width() const { return width_; }
+    bool is_sidebar_visible() const { return sidebar_visible_; }
+    SidebarActivity active_activity() const { return active_activity_; }
+
+private:
+    static const int kIconCount = 3;
+
+    wimp_w window_w_;
+    int width_;
+    bool sidebar_visible_;
+    SidebarActivity active_activity_;
+
+    wimp_i icons_[kIconCount];
+    wimp_i indicators_[kIconCount];
+    char icon_val_[kIconCount][32];
+    char empty_text_[2];
+    osspriteop_area *sprite_area_;
+
+    void create_icons();
+    void update_icon_states();
+};

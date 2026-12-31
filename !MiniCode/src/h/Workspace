@@ -5,6 +5,7 @@
 #include "FileTree.h"
 #include "GapBuffer.h"
 #include "SyntaxHighlighter.h"
+#include "ActivityBar.h"
 
 class Workspace {
 public:
@@ -27,12 +28,14 @@ public:
     bool save_active_file();
 
     wimp_w main_handle() const { return main_w_; }
+    wimp_w activity_handle() const { return activity_bar_.handle(); }
     wimp_w sidebar_handle() const { return sidebar_w_; }
     wimp_w editor_handle() const { return editor_w_; }
     wimp_w status_handle() const { return status_w_; }
 
 private:
     wimp_w main_w_;
+    ActivityBar activity_bar_;
     wimp_w sidebar_w_;
     wimp_w editor_w_;
     wimp_w status_w_;

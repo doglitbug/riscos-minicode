@@ -10,7 +10,8 @@ OBJS     = src.o.main \
 	src.o.Workspace \
 	src.o.FileTree \
 	src.o.GapBuffer \
-	src.o.SyntaxHighlighter
+	src.o.SyntaxHighlighter \
+	src.o.ActivityBar
 
 all: $(TARGET)
 
@@ -28,7 +29,8 @@ $(OBJS): src.o.%: src.cpp.%
 	src.d.Workspace \
 	src.d.FileTree \
 	src.d.GapBuffer \
-	src.d.SyntaxHighlighter
+	src.d.SyntaxHighlighter \
+	src.d.ActivityBar
 
 clean:
 	remove $(ELF)

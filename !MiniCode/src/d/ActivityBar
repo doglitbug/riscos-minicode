@@ -1,0 +1,5 @@
+src/ActivityBar.o: src/ActivityBar.cpp src/ActivityBar.h \
+ /OSLib:/oslib/wimp.h /OSLib:/oslib/types.h /OSLib:/oslib/os.h \
+ /OSLib:/oslib/oscore32.h /OSLib:/oslib/osf32.h \
+ /OSLib:/oslib/osspriteop.h /OSLib:/oslib/font.h /OSLib:/oslib/wimp32.h \
+ /OSLib:/oslib/wimpspriteop.h

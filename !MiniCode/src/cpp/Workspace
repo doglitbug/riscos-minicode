@@ -86,6 +86,9 @@ void Workspace::create() {
 
     main_w_ = wimp_create_window(&win);
 
+    // 1.5 Activity Bar
+    activity_bar_.create();
+
     // 2. Left File-Tree Sidebar Pane (borderless child window with scrollbars)
     std::memset(&win, 0, sizeof(win));
     win.visible.x0 = 200;
@@ -204,37 +207,59 @@ void Workspace::handle_open_request(const wimp_open &open_block) {
 
 void Workspace::layout_children(const os_box &parent_visible) {
     int total_w = parent_visible.x1 - parent_visible.x0;
-    int total_h = parent_visible.y1 - parent_visible.y0;
-
-    int clamped_sidebar = sidebar_width_;
-    if (clamped_sidebar > total_w - 200) {
-        clamped_sidebar = (total_w > 240) ? (total_w / 3) : 100;
-    }
+    int act_w   = activity_bar_.width();
 
     // Reserve bottom kStatusHeight (40 OS units) inside parent_visible for the status bar
     int content_y0 = parent_visible.y0 + kStatusHeight;
 
-    update_sidebar_extent();
-
-    // 1. Dock Sidebar Pane on the left (above status bar)
-    const int kTitleBarHeight = 44; // Standard Wimp titlebar height in OS units
-    wimp_window_state s_state;
-    s_state.w = sidebar_w_;
-    wimp_get_window_state(&s_state);
-
-    wimp_open s_open;
-    s_open.w = sidebar_w_;
-    s_open.visible.x0 = parent_visible.x0;
-    s_open.visible.y0 = content_y0 + kScrollbarSize;
-    s_open.visible.x1 = parent_visible.x0 + clamped_sidebar - kScrollbarSize;
-    s_open.visible.y1 = parent_visible.y1 - kTitleBarHeight;
-    s_open.xscroll = s_state.xscroll;
-    s_open.yscroll = s_state.yscroll;
-    s_open.next = wimp_TOP;
-
-    wimp_open_window_nested(&s_open, main_w_,
+    const bits top_left_flags =
         (wimp_CHILD_LINKS_PARENT_VISIBLE_BOTTOM_OR_LEFT << wimp_CHILD_XORIGIN_SHIFT) |
-        (wimp_CHILD_LINKS_PARENT_VISIBLE_TOP_OR_RIGHT   << wimp_CHILD_YORIGIN_SHIFT));
+        (wimp_CHILD_LINKS_PARENT_VISIBLE_TOP_OR_RIGHT   << wimp_CHILD_YORIGIN_SHIFT);
+
+    // 0. Dock Activity Bar on the far left (above status bar)
+    activity_bar_.layout(main_w_,
+                         parent_visible.x0,
+                         content_y0,
+                         parent_visible.y1,
+                         top_left_flags);
+
+    int sidebar_x0 = parent_visible.x0 + act_w;
+    int editor_x0  = sidebar_x0;
+
+    // 1. Dock Sidebar Pane next to Activity Bar (if visible)
+    if (activity_bar_.is_sidebar_visible()) {
+        int clamped_sidebar = sidebar_width_;
+        int max_sidebar     = total_w - act_w - 200;
+        if (clamped_sidebar > max_sidebar) {
+            clamped_sidebar = (max_sidebar > 120) ? max_sidebar : 100;
+        }
+
+        if (activity_bar_.active_activity() == SidebarActivity::Explorer) {
+            update_sidebar_extent();
+        }
+
+        const int kTitleBarHeight = 44; // Standard Wimp titlebar height in OS units
+        wimp_window_state s_state;
+        s_state.w = sidebar_w_;
+        wimp_get_window_state(&s_state);
+
+        wimp_open s_open;
+        s_open.w          = sidebar_w_;
+        s_open.visible.x0 = sidebar_x0;
+        s_open.visible.y0 = content_y0 + kScrollbarSize;
+        s_open.visible.x1 = sidebar_x0 + clamped_sidebar - kScrollbarSize;
+        s_open.visible.y1 = parent_visible.y1 - kTitleBarHeight;
+        s_open.xscroll    = s_state.xscroll;
+        s_open.yscroll    = s_state.yscroll;
+        s_open.next       = wimp_TOP;
+
+        wimp_open_window_nested(&s_open, main_w_, top_left_flags);
+
+        editor_x0 = sidebar_x0 + clamped_sidebar + kDividerGap;
+    } else {
+        wimp_close_window(sidebar_w_);
+        editor_x0 = sidebar_x0 + kDividerGap;
+    }
 
     // 2. Dock Editor Pane on the right (above status bar)
     wimp_window_state e_state;
@@ -242,29 +267,27 @@ void Workspace::layout_children(const os_box &parent_visible) {
     wimp_get_window_state(&e_state);
 
     wimp_open e_open;
-    e_open.w = editor_w_;
-    e_open.visible.x0 = parent_visible.x0 + clamped_sidebar + kDividerGap;
+    e_open.w          = editor_w_;
+    e_open.visible.x0 = editor_x0;
     e_open.visible.y0 = content_y0 + kScrollbarSize;
     e_open.visible.x1 = parent_visible.x1 - kScrollbarSize;
     e_open.visible.y1 = parent_visible.y1;
-    e_open.xscroll = e_state.xscroll;
-    e_open.yscroll = e_state.yscroll;
-    e_open.next = wimp_TOP;
+    e_open.xscroll    = e_state.xscroll;
+    e_open.yscroll    = e_state.yscroll;
+    e_open.next       = wimp_TOP;
 
-    wimp_open_window_nested(&e_open, main_w_,
-        (wimp_CHILD_LINKS_PARENT_VISIBLE_BOTTOM_OR_LEFT << wimp_CHILD_XORIGIN_SHIFT) |
-        (wimp_CHILD_LINKS_PARENT_VISIBLE_TOP_OR_RIGHT   << wimp_CHILD_YORIGIN_SHIFT));
+    wimp_open_window_nested(&e_open, main_w_, top_left_flags);
 
     // 3. Dock Status Bar across the bottom edge inside parent_visible
     wimp_open st_open;
-    st_open.w = status_w_;
+    st_open.w          = status_w_;
     st_open.visible.x0 = parent_visible.x0;
     st_open.visible.y0 = parent_visible.y0;
     st_open.visible.x1 = parent_visible.x1;
     st_open.visible.y1 = content_y0;
-    st_open.xscroll = 0;
-    st_open.yscroll = 0;
-    st_open.next = wimp_TOP;
+    st_open.xscroll    = 0;
+    st_open.yscroll    = 0;
+    st_open.next       = wimp_TOP;
 
     wimp_open_window_nested(&st_open, main_w_,
         (wimp_CHILD_LINKS_PARENT_VISIBLE_BOTTOM_OR_LEFT << wimp_CHILD_XORIGIN_SHIFT) |
@@ -272,6 +295,7 @@ void Workspace::layout_children(const os_box &parent_visible) {
 
     wimp_force_redraw(status_w_, 0, -kStatusHeight, 4096, 0);
 }
+
 
 void Workspace::handle_close_request() {
     // Closing parent automatically closes nested children
@@ -297,7 +321,17 @@ void Workspace::handle_redraw(wimp_w window_handle) {
 }
 
 void Workspace::redraw_sidebar(const wimp_draw &redraw) {
-    file_tree_.redraw(redraw);
+     switch (activity_bar_.active_activity()) {
+    case SidebarActivity::Explorer:
+        file_tree_.redraw(redraw);
+        break;
+    case SidebarActivity::GitStatus:
+        // Draw "GIT STATUS" header / placeholder text
+        break;
+    case SidebarActivity::TodoList:
+        // Draw "TODO LIST" header / placeholder text
+        break;
+        }
 }
 
 void Workspace::redraw_editor(const wimp_draw &redraw) {
@@ -516,6 +550,19 @@ void Workspace::update_editor_extent() {
 
 
 void Workspace::handle_mouse_click(const wimp_pointer &pointer) {
+    if (activity_bar_.handle_mouse_click(pointer)) {
+       wimp_window_state main_state;
+       main_state.w = main_w_;
+       wimp_get_window_state(&main_state);
+       layout_children(main_state.visible);
+
+        if (activity_bar_.is_sidebar_visible()) {
+           wimp_force_redraw(sidebar_w_, 0, -16384, sidebar_width_, 0);
+        }
+        return;
+    }
+
+
     if (pointer.w == sidebar_w_ && (pointer.buttons & wimp_CLICK_SELECT)) {
         wimp_window_state state;
         state.w = sidebar_w_;

@@ -1,4 +1,5 @@
 src/main.o: src/main.cpp /OSLib:/oslib/wimp.h /OSLib:/oslib/types.h \
  /OSLib:/oslib/os.h /OSLib:/oslib/oscore32.h /OSLib:/oslib/osf32.h \
  /OSLib:/oslib/osspriteop.h /OSLib:/oslib/font.h /OSLib:/oslib/wimp32.h \
- src/Workspace.h src/FileTree.h src/GapBuffer.h src/SyntaxHighlighter.h
+ src/Workspace.h src/FileTree.h src/GapBuffer.h src/SyntaxHighlighter.h \
+ src/ActivityBar.h
